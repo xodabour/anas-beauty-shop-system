@@ -1,0 +1,305 @@
+CREATE DATABASE IF NOT EXISTS anas_sistema;
+USE anas_sistema;
+
+SET NAMES utf8mb4;
+SET character_set_client = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS roles (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    nome VARCHAR(50) NOT NULL UNIQUE,
+    descricao VARCHAR(255) NULL,
+    criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS usuarios (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    nome VARCHAR(100) NOT NULL,
+    email VARCHAR(150) NOT NULL UNIQUE,
+    senha VARCHAR(255) NOT NULL,
+    role_id INT NULL,
+    ativo TINYINT(1) NOT NULL DEFAULT 1,
+    criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    atualizado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT fk_usuarios_role
+        FOREIGN KEY (role_id) REFERENCES roles(id)
+        ON UPDATE CASCADE
+        ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS profissionais (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    nome VARCHAR(100) NOT NULL,
+    telefone VARCHAR(20) NULL,
+    email VARCHAR(150) NULL,
+    cor_agenda VARCHAR(20) NULL,
+    ativo TINYINT(1) NOT NULL DEFAULT 1,
+    criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    atualizado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_profissionais_telefone (telefone)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS clientes (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    nome VARCHAR(100) NOT NULL,
+    telefone VARCHAR(20) NULL,
+    whatsapp VARCHAR(20) NULL,
+    instagram VARCHAR(100) NULL,
+    aniversario DATE NULL,
+    observacoes TEXT NULL,
+    ativo TINYINT(1) NOT NULL DEFAULT 1,
+    criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    atualizado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_clientes_telefone (telefone)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS categorias_procedimentos (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    nome VARCHAR(100) NOT NULL,
+    ordem INT NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS procedimentos (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    categoria_id INT NOT NULL,
+    nome VARCHAR(100) NOT NULL,
+    descricao TEXT NULL,
+    duracao_minutos INT NOT NULL DEFAULT 60,
+    valor DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    cor_agenda VARCHAR(20) NULL,
+    ativo TINYINT(1) NOT NULL DEFAULT 1,
+    criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    atualizado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT fk_procedimentos_categoria
+        FOREIGN KEY (categoria_id) REFERENCES categorias_procedimentos(id)
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS status_agendamento (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    nome VARCHAR(50) NOT NULL UNIQUE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS agendamentos (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    cliente_id INT NOT NULL,
+    profissional_id INT NOT NULL,
+    procedimento_id INT NOT NULL,
+    status_id INT NOT NULL,
+    data DATE NOT NULL,
+    hora_inicio TIME NOT NULL,
+    hora_fim TIME NOT NULL,
+    valor DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    observacoes TEXT NULL,
+    criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    atualizado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT fk_agendamentos_cliente
+        FOREIGN KEY (cliente_id) REFERENCES clientes(id)
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT,
+    CONSTRAINT fk_agendamentos_profissional
+        FOREIGN KEY (profissional_id) REFERENCES profissionais(id)
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT,
+    CONSTRAINT fk_agendamentos_procedimento
+        FOREIGN KEY (procedimento_id) REFERENCES procedimentos(id)
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT,
+    CONSTRAINT fk_agendamentos_status
+        FOREIGN KEY (status_id) REFERENCES status_agendamento(id)
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT,
+    INDEX idx_agendamentos_data (data),
+    INDEX idx_agendamentos_hora_inicio (hora_inicio),
+    INDEX idx_agendamentos_status_id (status_id),
+    INDEX idx_agendamentos_cliente_id (cliente_id),
+    INDEX idx_agendamentos_profissional_id (profissional_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS arquivos (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    tipo VARCHAR(50) NOT NULL,
+    entidade VARCHAR(50) NOT NULL,
+    entidade_id INT NOT NULL,
+    nome_original VARCHAR(255) NOT NULL,
+    nome_arquivo VARCHAR(255) NOT NULL,
+    caminho VARCHAR(500) NOT NULL,
+    mime_type VARCHAR(100) NOT NULL,
+    tamanho INT NOT NULL DEFAULT 0,
+    criado_por INT NULL,
+    criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_arquivos_usuario
+        FOREIGN KEY (criado_por) REFERENCES usuarios(id)
+        ON UPDATE CASCADE
+        ON DELETE SET NULL,
+    INDEX idx_arquivos_entidade (entidade, entidade_id),
+    INDEX idx_arquivos_tipo (tipo)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS logs (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    usuario_id INT NULL,
+    modulo VARCHAR(50) NOT NULL,
+    acao VARCHAR(50) NOT NULL,
+    entidade VARCHAR(50) NULL,
+    entidade_id INT NULL,
+    descricao TEXT NULL,
+    ip VARCHAR(45) NULL,
+    user_agent VARCHAR(500) NULL,
+    criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_logs_usuario
+        FOREIGN KEY (usuario_id) REFERENCES usuarios(id)
+        ON UPDATE CASCADE
+        ON DELETE SET NULL,
+    INDEX idx_logs_usuario_id (usuario_id),
+    INDEX idx_logs_modulo (modulo),
+    INDEX idx_logs_acao (acao),
+    INDEX idx_logs_criado_em (criado_em)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS configuracoes (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    nome_salao VARCHAR(150) NOT NULL,
+    telefone VARCHAR(20) NULL,
+    whatsapp VARCHAR(20) NULL,
+    email VARCHAR(150) NULL,
+    endereco VARCHAR(255) NULL,
+    cidade VARCHAR(100) NULL,
+    estado VARCHAR(100) NULL,
+    cep VARCHAR(10) NULL,
+    instagram VARCHAR(100) NULL,
+    facebook VARCHAR(100) NULL,
+    logo VARCHAR(255) NULL,
+    cor_primaria VARCHAR(20) NULL,
+    cor_secundaria VARCHAR(20) NULL,
+    intervalo_padrao INT NOT NULL DEFAULT 30,
+    inicio_expediente TIME NULL,
+    fim_expediente TIME NULL,
+    almoco_inicio TIME NULL,
+    almoco_fim TIME NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS configuracoes_horarios (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    dia_semana TINYINT NOT NULL,
+    aberto TINYINT(1) NOT NULL DEFAULT 1,
+    hora_inicio TIME NULL,
+    hora_fim TIME NULL,
+    almoco_inicio TIME NULL,
+    almoco_fim TIME NULL,
+    intervalo_agendamentos INT NOT NULL DEFAULT 30,
+    tempo_limpeza INT NOT NULL DEFAULT 0,
+    criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    atualizado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_configuracoes_horarios_dia (dia_semana)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS feriados (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    data DATE NOT NULL,
+    descricao VARCHAR(150) NOT NULL,
+    recorrente TINYINT(1) NOT NULL DEFAULT 0,
+    criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_feriados_data (data)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS notificacoes_config (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    lembrar_cliente TINYINT(1) NOT NULL DEFAULT 1,
+    horas_antes INT NOT NULL DEFAULT 24,
+    lembrar_profissional TINYINT(1) NOT NULL DEFAULT 1,
+    email_ativo TINYINT(1) NOT NULL DEFAULT 0,
+    whatsapp_ativo TINYINT(1) NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO roles (nome, descricao) VALUES
+('Administrador', 'Acesso total ao sistema.'),
+('Recepcionista', 'Acesso operacional ao dashboard, agenda, clientes e procedimentos.'),
+('Profissional', 'Acesso restrito a dashboard, agenda própria e clientes.');
+
+INSERT INTO usuarios (nome, email, senha, role_id, ativo) VALUES
+('Ana Silva', 'ana@beautyshop.com', '$2y$10$9gkIFsN5qU/1c8Qk7d0SZefR2sJ7B5wVHd6D5sl7a2L6S8UWb2Q5q', 1, 1);
+
+INSERT INTO status_agendamento (nome) VALUES
+('Agendado'),
+('Confirmado'),
+('Em atendimento'),
+('Concluído'),
+('Cancelado'),
+('Faltou');
+
+INSERT INTO configuracoes (
+    nome_salao,
+    telefone,
+    whatsapp,
+    email,
+    endereco,
+    cidade,
+    estado,
+    cep,
+    instagram,
+    facebook,
+    logo,
+    cor_primaria,
+    cor_secundaria,
+    intervalo_padrao,
+    inicio_expediente,
+    fim_expediente,
+    almoco_inicio,
+    almoco_fim
+) VALUES (
+    'Ana\'s Beauty Shop',
+    '(11) 99999-9999',
+    '(11) 99999-9999',
+    'contato@anasbeautyshop.com',
+    'Rua Exemplo, 123',
+    'São Paulo',
+    'SP',
+    '01234-567',
+    '@anasbeautyshop',
+    'Ana\'s Beauty Shop',
+    '',
+    '#EC4899',
+    '#F5C2D3',
+    30,
+    '09:00:00',
+    '19:00:00',
+    '12:00:00',
+    '13:00:00'
+);
+
+INSERT INTO configuracoes_horarios (
+    dia_semana,
+    aberto,
+    hora_inicio,
+    hora_fim,
+    almoco_inicio,
+    almoco_fim,
+    intervalo_agendamentos,
+    tempo_limpeza
+) VALUES
+(0, 0, NULL, NULL, NULL, NULL, 30, 0),
+(1, 1, '08:00:00', '18:00:00', '12:00:00', '13:00:00', 30, 0),
+(2, 1, '08:00:00', '18:00:00', '12:00:00', '13:00:00', 30, 0),
+(3, 1, '08:00:00', '18:00:00', '12:00:00', '13:00:00', 30, 0),
+(4, 1, '08:00:00', '18:00:00', '12:00:00', '13:00:00', 30, 0),
+(5, 1, '08:00:00', '18:00:00', '12:00:00', '13:00:00', 30, 0),
+(6, 1, '08:00:00', '12:00:00', NULL, NULL, 30, 0)
+ON DUPLICATE KEY UPDATE dia_semana = VALUES(dia_semana);
+
+INSERT INTO notificacoes_config (
+    id,
+    lembrar_cliente,
+    horas_antes,
+    lembrar_profissional,
+    email_ativo,
+    whatsapp_ativo
+) VALUES (
+    1,
+    1,
+    24,
+    1,
+    0,
+    0
+)
+ON DUPLICATE KEY UPDATE id = VALUES(id);
