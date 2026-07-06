@@ -8,10 +8,11 @@ $dias = ['Domingo', 'Segunda', 'Terca', 'Quarta', 'Quinta', 'Sexta', 'Sabado'];
         <p class="text-sm font-medium uppercase tracking-wide text-pink-300">Configuracoes</p>
         <h1 class="mt-2 text-2xl font-semibold">Horarios</h1>
     </div>
-    <div class="grid grid-cols-2 gap-2 rounded-3xl border border-slate-200 bg-white p-2 text-sm font-semibold shadow-sm sm:grid-cols-4">
+    <div class="grid grid-cols-2 gap-2 rounded-3xl border border-slate-200 bg-white p-2 text-sm font-semibold shadow-sm sm:grid-cols-5">
         <a href="configuracoes.php?tab=geral" class="rounded-2xl px-3 py-2 text-center text-slate-700">Geral</a>
         <a href="configuracoes.php?tab=horarios" class="rounded-2xl bg-slate-900 px-3 py-2 text-center text-white">Horarios</a>
-        <a href="configuracoes.php?tab=feriados" class="rounded-2xl px-3 py-2 text-center text-slate-700">Feriados</a>
+        <a href="configuracoes.php?tab=bloqueios" class="rounded-2xl px-3 py-2 text-center text-slate-700">Bloqueios</a>
+        <a href="configuracoes.php?tab=regras" class="rounded-2xl px-3 py-2 text-center text-slate-700">Regras</a>
         <a href="configuracoes.php?tab=notificacoes" class="rounded-2xl px-3 py-2 text-center text-slate-700">Notificacoes</a>
     </div>
     <?php if ($msg = getFlash('success')): ?><div class="rounded-2xl border border-green-200 bg-green-50 p-3 text-sm text-green-700"><?= htmlspecialchars($msg, ENT_QUOTES, 'UTF-8') ?></div><?php endif; ?>

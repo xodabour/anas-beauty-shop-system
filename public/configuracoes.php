@@ -20,7 +20,10 @@ $uploadService = new UploadService($pdo);
 $logService = new LogService($pdo);
 $canManage = $authService->possuiRole('Administrador');
 $tab = $_GET['tab'] ?? 'geral';
-$tabsPermitidas = ['geral', 'horarios', 'feriados', 'notificacoes'];
+$tabsPermitidas = ['geral', 'horarios', 'bloqueios', 'regras', 'notificacoes'];
+if ($tab === 'feriados') {
+    $tab = 'bloqueios';
+}
 if (!in_array($tab, $tabsPermitidas, true)) {
     $tab = 'geral';
 }
@@ -41,15 +44,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $acao = $_POST['acao'] ?? '';
 
     try {
-        if ($acao === 'logo' && isset($_FILES['logo'])) {
-            $configuracao = $configuracaoModel->findPrimeira();
-            $arquivo = $uploadService->salvarArquivo($_FILES['logo'], 'logo', 'configuracoes', (int)($configuracao['id'] ?? 0), (int)($_SESSION['user_id'] ?? 0));
-            if ($configuracao) {
-                $configuracaoModel->atualizarLogo((int)$configuracao['id'], $arquivo['caminho']);
+        if ($acao === 'arquivo_visual') {
+            $campo = $_POST['campo'] ?? '';
+            $camposPermitidos = ['logo', 'favicon', 'logo_horizontal', 'logo_quadrada'];
+            if (!in_array($campo, $camposPermitidos, true) || empty($_FILES[$campo])) {
+                throw new RuntimeException('Arquivo de identidade visual invalido.');
             }
-            $logService->registrar($_SESSION['user_data'] ?? null, 'Uploads', 'Arquivo enviado', 'configuracoes', (int)($configuracao['id'] ?? 0), 'Logotipo enviado');
-            $logService->registrar($_SESSION['user_data'] ?? null, 'Configuracoes', 'Alteracao', 'configuracoes', (int)($configuracao['id'] ?? 0), 'Logotipo alterado');
-            setFlash('success', 'Logotipo enviado com sucesso.');
+
+            $configuracao = $configuracaoModel->findPrimeira();
+            $arquivo = $uploadService->salvarArquivo($_FILES[$campo], 'logo', 'configuracoes', (int)($configuracao['id'] ?? 0), (int)($_SESSION['user_id'] ?? 0));
+            if ($configuracao) {
+                $configuracaoModel->atualizarArquivo((int)$configuracao['id'], $campo, $arquivo['caminho']);
+            }
+            $logService->registrar($_SESSION['user_data'] ?? null, 'Uploads', 'Arquivo enviado', 'configuracoes', (int)($configuracao['id'] ?? 0), 'Arquivo visual enviado: ' . $campo);
+            $logService->registrar($_SESSION['user_data'] ?? null, 'Configuracoes', 'Alteracao', 'configuracoes', (int)($configuracao['id'] ?? 0), 'Identidade visual alterada: ' . $campo);
+            setFlash('success', 'Arquivo enviado com sucesso.');
         }
 
         if ($acao === 'geral') {
@@ -62,6 +71,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $configuracaoService->atualizarConfiguracoes('horarios', $_POST);
             $logService->registrar($_SESSION['user_data'] ?? null, 'Configuracoes', 'Alteracao', 'configuracoes_horarios', null, 'Horarios de expediente alterados');
             setFlash('success', 'Horarios atualizados.');
+        }
+
+        if ($acao === 'regras') {
+            $configuracaoService->atualizarConfiguracoes('regras', $_POST);
+            $logService->registrar($_SESSION['user_data'] ?? null, 'Configuracoes', 'Alteracao', 'configuracoes', null, 'Regras da agenda alteradas');
+            setFlash('success', 'Regras da agenda atualizadas.');
         }
 
         if ($acao === 'notificacoes') {
@@ -88,6 +103,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $logService->registrar($_SESSION['user_data'] ?? null, 'Configuracoes', 'Remocao', 'feriados', $feriadoId, 'Feriado removido');
             setFlash('success', 'Feriado removido.');
         }
+
+        if ($acao === 'bloqueio_salvar') {
+            $bloqueioId = (int)($_POST['id'] ?? 0);
+            if ($bloqueioId > 0) {
+                $configuracaoService->atualizarBloqueio($bloqueioId, $_POST);
+                $logService->registrar($_SESSION['user_data'] ?? null, 'Configuracoes', 'Alteracao', 'agenda_bloqueios', $bloqueioId, 'Bloqueio de agenda alterado');
+            } else {
+                $bloqueioId = $configuracaoService->criarBloqueio($_POST);
+                $logService->registrar($_SESSION['user_data'] ?? null, 'Configuracoes', 'Cadastro', 'agenda_bloqueios', $bloqueioId, 'Bloqueio de agenda cadastrado');
+            }
+            setFlash('success', 'Bloqueio salvo.');
+        }
+
+        if ($acao === 'bloqueio_remover') {
+            $bloqueioId = (int)($_POST['id'] ?? 0);
+            $configuracaoService->removerBloqueio($bloqueioId);
+            $logService->registrar($_SESSION['user_data'] ?? null, 'Configuracoes', 'Remocao', 'agenda_bloqueios', $bloqueioId, 'Bloqueio de agenda removido');
+            setFlash('success', 'Bloqueio removido.');
+        }
     } catch (Throwable $e) {
         setFlash('error', $e->getMessage());
     }
@@ -99,7 +133,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $configuracoes = $configuracaoService->carregarConfiguracoes();
 $view = match ($tab) {
     'horarios' => 'configuracoes/horarios',
-    'feriados' => 'configuracoes/feriados',
+    'bloqueios' => 'configuracoes/bloqueios',
+    'regras' => 'configuracoes/regras',
     'notificacoes' => 'configuracoes/notificacoes',
     default => 'configuracoes/index',
 };
@@ -110,6 +145,9 @@ renderView($view, [
     'configuracao' => $configuracoes['geral'],
     'horarios' => $configuracoes['horarios'],
     'feriados' => $configuracoes['feriados'],
+    'bloqueios' => $configuracoes['bloqueios'],
+    'profissionais' => $configuracoes['profissionais'],
+    'regras' => $configuracoes['regras'],
     'notificacoes' => $configuracoes['notificacoes'],
     'canManage' => $canManage,
 ], 'main');
