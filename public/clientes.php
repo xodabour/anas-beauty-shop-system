@@ -25,12 +25,14 @@ $usarEscopoProfissional = false;
 
 if (!$authService->possuiPermissao('clientes') && $authService->possuiPermissao('meus_clientes')) {
     $usarEscopoProfissional = true;
-    $profissionalScope = $profissionalModel->findByEmail($usuarioAtual['email'] ?? '');
+    $profissionalScope = $profissionalModel->resolverPorUsuario($usuarioAtual ?? []);
 }
 
 $action = $_GET['action'] ?? 'index';
 $id = (int)($_GET['id'] ?? 0);
 $search = trim($_GET['q'] ?? '');
+$paginaAtual = max(1, (int)($_GET['page'] ?? 1));
+$clientesPorPagina = 20;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verifyCsrfToken($_POST['csrf_token'] ?? null)) {
@@ -42,27 +44,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (($_POST['acao'] ?? '') === 'remove_file') {
         $fileId = (int)($_POST['remove_file'] ?? 0);
         $clienteId = (int)($_POST['cliente_id'] ?? 0);
+        $clienteAtual = $clienteId > 0 ? $clienteModel->find($clienteId) : null;
+        $redirect = $clienteAtual ? 'clientes.php?action=show&id=' . $clienteId : 'clientes.php';
 
-        if ($canManage && $uploadService->removerArquivo($fileId, (int)($_SESSION['user_id'] ?? 0))) {
+        if (!$canManage) {
+            setFlash('error', 'Voce nao tem permissao para remover arquivos.');
+        } elseif (!$clienteAtual) {
+            setFlash('error', 'Cliente nao encontrado.');
+        } elseif (!$uploadService->findPorEntidade('clientes', $clienteId, $fileId)) {
+            setFlash('error', 'Arquivo nao encontrado para este cliente.');
+        } elseif ($uploadService->removerArquivo($fileId, (int)($_SESSION['user_id'] ?? 0))) {
             $logService->registrar($_SESSION['user_data'] ?? null, 'Uploads', 'Arquivo removido', 'clientes', $clienteId, 'Arquivo removido do cliente');
             setFlash('success', 'Arquivo removido com sucesso.');
-        } elseif ($canManage) {
-            setFlash('error', 'Arquivo nao encontrado.');
         } else {
-            setFlash('error', 'Voce nao tem permissao para remover arquivos.');
+            setFlash('error', 'Nao foi possivel remover o arquivo.');
         }
 
-        header('Location: clientes.php?action=show&id=' . $clienteId);
+        header('Location: ' . $redirect);
         exit;
     }
 
     if (($_POST['acao'] ?? '') === 'toggle') {
-        if ($canManage) {
-            $clienteModel->deactivate((int)($_POST['toggle'] ?? 0));
-            $logService->registrar($_SESSION['user_data'] ?? null, 'Clientes', 'Desativacao', 'clientes', (int)($_POST['toggle'] ?? 0), 'Cliente desativado');
-            setFlash('success', 'Status do cliente atualizado.');
-        } else {
+        $clienteId = (int)($_POST['toggle'] ?? 0);
+        $clienteAtual = $clienteModel->find($clienteId);
+
+        if (!$canManage) {
             setFlash('error', 'Voce nao tem permissao para alterar clientes.');
+        } elseif (!$clienteAtual) {
+            setFlash('error', 'Cliente nao encontrado.');
+        } else {
+            $novoStatus = empty($clienteAtual['ativo']);
+            $clienteModel->setStatus($clienteId, $novoStatus);
+            $acaoLog = $novoStatus ? 'Reativacao' : 'Desativacao';
+            $logService->registrar($_SESSION['user_data'] ?? null, 'Clientes', $acaoLog, 'clientes', $clienteId, $novoStatus ? 'Cliente reativado' : 'Cliente desativado');
+            setFlash('success', 'Status do cliente atualizado.');
         }
 
         header('Location: clientes.php');
@@ -71,24 +86,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (($_POST['tipo'] ?? '') === 'upload') {
         $clienteId = (int)($_POST['cliente_id'] ?? 0);
+        $clienteAtual = $clienteId > 0 ? $clienteModel->find($clienteId) : null;
+        $redirect = $clienteAtual ? 'clientes.php?action=show&id=' . $clienteId : 'clientes.php';
 
-        if ($clienteId > 0 && isset($_FILES['anexo']) && $_FILES['anexo']['error'] !== UPLOAD_ERR_NO_FILE) {
-            if ($canManage) {
-                try {
-                    $uploadService->salvarArquivo($_FILES['anexo'], 'cliente', 'clientes', $clienteId, (int)($_SESSION['user_id'] ?? 0));
-                    $logService->registrar($_SESSION['user_data'] ?? null, 'Uploads', 'Arquivo enviado', 'clientes', $clienteId, 'Arquivo anexado ao cliente');
-                    setFlash('success', 'Arquivo anexado com sucesso.');
-                } catch (Throwable $e) {
-                    setFlash('error', $e->getMessage());
-                }
-            } else {
-                setFlash('error', 'Voce nao tem permissao para anexar arquivos.');
-            }
-        } else {
+        if (!$canManage) {
+            setFlash('error', 'Voce nao tem permissao para anexar arquivos.');
+        } elseif (!$clienteAtual) {
+            setFlash('error', 'Cliente nao encontrado.');
+        } elseif (!isset($_FILES['anexo']) || $_FILES['anexo']['error'] === UPLOAD_ERR_NO_FILE) {
             setFlash('error', 'Selecione um arquivo para anexar.');
+        } else {
+            try {
+                $uploadService->salvarArquivo($_FILES['anexo'], 'cliente', 'clientes', $clienteId, (int)($_SESSION['user_id'] ?? 0));
+                $logService->registrar($_SESSION['user_data'] ?? null, 'Uploads', 'Arquivo enviado', 'clientes', $clienteId, 'Arquivo anexado ao cliente');
+                setFlash('success', 'Arquivo anexado com sucesso.');
+            } catch (Throwable $e) {
+                setFlash('error', $e->getMessage());
+            }
         }
 
-        header('Location: clientes.php?action=show&id=' . $clienteId);
+        header('Location: ' . $redirect);
         exit;
     }
 
@@ -99,22 +116,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
-    $nome = trim($_POST['nome'] ?? '');
-    if ($nome === '') {
-        setFlash('error', 'O nome do cliente e obrigatorio.');
-        header('Location: clientes.php' . ($id ? '?action=edit&id=' . $id : ''));
+    $validacao = $clienteModel->validarDados($_POST, $id);
+    if (!empty($validacao['erros'])) {
+        setFlash('error', $validacao['erros'][0]);
+        header('Location: clientes.php' . ($id ? '?action=edit&id=' . $id : '?action=new'));
         exit;
     }
 
-    $dados = [
-        'nome' => $nome,
-        'telefone' => trim($_POST['telefone'] ?? ''),
-        'whatsapp' => trim($_POST['whatsapp'] ?? ''),
-        'instagram' => trim($_POST['instagram'] ?? ''),
-        'aniversario' => trim($_POST['aniversario'] ?? '') !== '' ? trim($_POST['aniversario']) : null,
-        'observacoes' => trim($_POST['observacoes'] ?? ''),
-        'ativo' => isset($_POST['ativo']) ? 1 : 0,
-    ];
+    $dados = $validacao['dados'];
 
     if ($id > 0) {
         $clienteModel->update($id, $dados);
@@ -189,8 +198,30 @@ if ($action === 'show' && $id > 0) {
     exit;
 }
 
-$clientes = $usarEscopoProfissional
-    ? ($profissionalScope ? $clienteModel->searchPorProfissional($search, (int)$profissionalScope['id']) : [])
-    : $clienteModel->search($search);
+$offset = ($paginaAtual - 1) * $clientesPorPagina;
+$resultadoClientes = $usarEscopoProfissional
+    ? ($profissionalScope ? $clienteModel->searchPorProfissionalPaginado($search, (int)$profissionalScope['id'], $clientesPorPagina, $offset) : ['dados' => [], 'total' => 0])
+    : $clienteModel->searchPaginado($search, $canManage, $clientesPorPagina, $offset);
 
-renderView('clientes/index', ['clientes' => $clientes, 'search' => $search, 'canManage' => $canManage]);
+$totalClientes = (int)($resultadoClientes['total'] ?? 0);
+$totalPaginas = max(1, (int)ceil($totalClientes / $clientesPorPagina));
+
+if ($paginaAtual > $totalPaginas) {
+    $query = [];
+    if ($search !== '') {
+        $query['q'] = $search;
+    }
+    $query['page'] = $totalPaginas;
+    header('Location: clientes.php?' . http_build_query($query));
+    exit;
+}
+
+renderView('clientes/index', [
+    'clientes' => $resultadoClientes['dados'] ?? [],
+    'search' => $search,
+    'canManage' => $canManage,
+    'paginaAtual' => $paginaAtual,
+    'totalPaginas' => $totalPaginas,
+    'totalClientes' => $totalClientes,
+    'clientesPorPagina' => $clientesPorPagina,
+]);

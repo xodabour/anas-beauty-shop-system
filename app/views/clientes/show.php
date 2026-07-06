@@ -89,6 +89,8 @@ $statusClasses = [
                             <p class="font-semibold text-slate-800"><?= htmlspecialchars($anexo['nome_original'] ?? 'Arquivo', ENT_QUOTES, 'UTF-8') ?></p>
                             <p class="text-slate-500"><?= htmlspecialchars($anexo['mime_type'] ?? '', ENT_QUOTES, 'UTF-8') ?></p>
                         </div>
+                        <div class="flex items-center gap-3">
+                            <a href="<?= htmlspecialchars(APP_STORAGE_URL . '/' . ltrim($anexo['caminho'] ?? '', '/'), ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener" class="text-sm font-semibold text-slate-700">Visualizar</a>
                         <?php if ($canRemove): ?>
                             <form method="post" onsubmit="return confirm('Deseja remover este arquivo?');">
                                 <?= csrfField() ?>
@@ -98,6 +100,7 @@ $statusClasses = [
                                 <button type="submit" class="text-sm font-semibold text-rose-600">Remover</button>
                             </form>
                         <?php endif; ?>
+                        </div>
                     </div>
                 <?php endforeach; ?>
             </div>

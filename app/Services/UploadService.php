@@ -71,6 +71,18 @@ class UploadService extends BaseModel
         ]);
     }
 
+    public function findPorEntidade(string $entidade, int $entidadeId, int $id): ?array
+    {
+        return $this->fetchOne(
+            'SELECT * FROM arquivos WHERE id = :id AND entidade = :entidade AND entidade_id = :entidade_id LIMIT 1',
+            [
+                'id' => $id,
+                'entidade' => $entidade,
+                'entidade_id' => $entidadeId,
+            ]
+        );
+    }
+
     public function removerArquivo(int $id, int $usuarioId): bool
     {
         $arquivo = $this->fetchOne('SELECT * FROM arquivos WHERE id = :id LIMIT 1', ['id' => $id]);
