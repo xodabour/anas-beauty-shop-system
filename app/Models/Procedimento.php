@@ -60,8 +60,44 @@ class Procedimento extends BaseModel
         );
     }
 
+    public function findDuplicadoPorNomeCategoria(int $categoriaId, string $nome, int $ignorarId = 0): ?array
+    {
+        $sql = 'SELECT id, nome FROM procedimentos WHERE categoria_id = :categoria_id AND LOWER(nome) = LOWER(:nome)';
+        $params = [
+            'categoria_id' => $categoriaId,
+            'nome' => $nome,
+        ];
+
+        if ($ignorarId > 0) {
+            $sql .= ' AND id <> :ignorar_id';
+            $params['ignorar_id'] = $ignorarId;
+        }
+
+        $sql .= ' LIMIT 1';
+
+        return $this->fetchOne($sql, $params);
+    }
+
+    public function setStatus(int $id, bool $ativo): void
+    {
+        $this->execute('UPDATE procedimentos SET ativo = :ativo, atualizado_em = CURRENT_TIMESTAMP WHERE id = :id', [
+            'id' => $id,
+            'ativo' => $ativo ? 1 : 0,
+        ]);
+    }
+
+    public function possuiAgendamentosFuturos(int $id): bool
+    {
+        $resultado = $this->fetchOne(
+            'SELECT 1 FROM agendamentos WHERE procedimento_id = :id AND (data > CURDATE() OR (data = CURDATE() AND hora_inicio >= CURTIME())) LIMIT 1',
+            ['id' => $id]
+        );
+
+        return $resultado !== null;
+    }
+
     public function deactivate(int $id): void
     {
-        $this->execute('UPDATE procedimentos SET ativo = 0, atualizado_em = CURRENT_TIMESTAMP WHERE id = :id', ['id' => $id]);
+        $this->setStatus($id, false);
     }
 }

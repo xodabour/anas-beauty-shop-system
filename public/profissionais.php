@@ -27,12 +27,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if (($_POST['acao'] ?? '') === 'toggle') {
-        if ($canManage) {
-            $profissionalModel->deactivate((int)$_POST['toggle']);
-            $logService->registrar($_SESSION['user_data'] ?? null, 'Profissionais', 'Desativação', 'profissionais', (int)$_POST['toggle'], 'Profissional desativado');
-            setFlash('success', 'Status do profissional atualizado.');
-        } else {
+        $profissionalId = (int)($_POST['toggle'] ?? 0);
+        $profissionalAtual = $profissionalId > 0 ? $profissionalModel->find($profissionalId) : null;
+
+        if (!$canManage) {
             setFlash('error', 'Você não tem permissão para alterar profissionais.');
+        } elseif (!$profissionalAtual) {
+            setFlash('error', 'Profissional não encontrado.');
+        } else {
+            $novoStatus = empty($profissionalAtual['ativo']);
+
+            if (!$novoStatus && $profissionalModel->possuiAgendamentosFuturos($profissionalId)) {
+                setFlash('error', 'Não é possível desativar este profissional porque existem agendamentos futuros vinculados.');
+            } else {
+                $profissionalModel->setStatus($profissionalId, $novoStatus);
+                $acaoLog = $novoStatus ? 'Reativação' : 'Desativação';
+                $logService->registrar($_SESSION['user_data'] ?? null, 'Profissionais', $acaoLog, 'profissionais', $profissionalId, $novoStatus ? 'Profissional reativado' : 'Profissional desativado');
+                setFlash('success', 'Status do profissional atualizado.');
+            }
         }
 
         header('Location: profissionais.php');
@@ -46,28 +58,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         header('Location: profissionais.php' . ($id ? '?action=show&id=' . $id : ''));
         exit;
     }
-    $nome = trim($_POST['nome'] ?? '');
-    $telefone = trim($_POST['telefone'] ?? '');
-    $email = trim($_POST['email'] ?? '');
-    $cor_agenda = trim($_POST['cor_agenda'] ?? '');
-    if (!preg_match('/^#[0-9A-Fa-f]{6}$/', $cor_agenda)) {
-        $cor_agenda = '#EC4899';
-    }
-    $ativo = isset($_POST['ativo']) ? 1 : 0;
-
-    if ($nome === '') {
-        setFlash('error', 'O nome do profissional é obrigatório.');
+    $validacao = $profissionalModel->validarDados($_POST, $id);
+    if (!empty($validacao['erros'])) {
+        setFlash('error', $validacao['erros'][0]);
         header('Location: profissionais.php' . ($id ? '?action=edit&id=' . $id : ''));
         exit;
     }
 
-    $dados = [
-        'nome' => $nome,
-        'telefone' => $telefone,
-        'email' => $email,
-        'cor_agenda' => $cor_agenda,
-        'ativo' => $ativo,
-    ];
+    $dados = $validacao['dados'];
 
     if ($id > 0) {
         $profissionalModel->update($id, $dados);

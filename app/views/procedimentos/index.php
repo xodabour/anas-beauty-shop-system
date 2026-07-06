@@ -36,6 +36,33 @@ $canManage = $canManage ?? false;
         </div>
     </form>
 
+    <?php if ($canManage): ?>
+        <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <h2 class="text-base font-semibold text-slate-800">Categorias</h2>
+            <div class="mt-3 space-y-2">
+                <?php foreach ($categorias as $categoria): ?>
+                    <form method="post" class="grid gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 sm:grid-cols-[1fr_100px_auto_auto]">
+                        <?= csrfField() ?>
+                        <input type="hidden" name="categoria_id" value="<?= (int)$categoria['id'] ?>">
+                        <input type="text" name="categoria_nome" value="<?= htmlspecialchars($categoria['nome'], ENT_QUOTES, 'UTF-8') ?>" class="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                        <input type="number" name="ordem" min="0" value="<?= (int)($categoria['ordem'] ?? 0) ?>" class="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                        <label class="flex items-center gap-2 text-sm text-slate-700">
+                            <input type="checkbox" name="ativo" value="1" <?= !empty($categoria['ativo']) ? 'checked' : '' ?>>
+                            Ativa
+                        </label>
+                        <div class="flex gap-2">
+                            <button type="submit" name="acao" value="categoria_editar" class="rounded-lg bg-slate-800 px-3 py-2 text-sm text-white">Salvar</button>
+                            <button type="submit" name="acao" value="categoria_toggle" class="rounded-lg bg-amber-500 px-3 py-2 text-sm text-white"><?= !empty($categoria['ativo']) ? 'Desativar' : 'Reativar' ?></button>
+                        </div>
+                    </form>
+                <?php endforeach; ?>
+                <?php if (empty($categorias)): ?>
+                    <div class="rounded-2xl border border-dashed border-slate-300 p-3 text-sm text-slate-600">Nenhuma categoria cadastrada.</div>
+                <?php endif; ?>
+            </div>
+        </div>
+    <?php endif; ?>
+
     <div class="space-y-3">
         <?php if (empty($procedimentos)): ?>
             <div class="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600 shadow-sm">
