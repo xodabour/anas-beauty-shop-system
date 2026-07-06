@@ -8,6 +8,7 @@ $proximosAtendimentos = $proximosAtendimentos ?? [];
 $alertas = $alertas ?? [];
 $resumoSistema = $resumoSistema ?? [];
 $permissions = $_SESSION['user_permissions'] ?? [];
+$caixaStatusHoje = $caixaStatusHoje ?? null;
 ?>
 <section class="space-y-4 pb-24">
     <div class="rounded-3xl bg-gradient-to-r from-pink-500 to-rose-400 p-5 text-white shadow-sm">
@@ -16,6 +17,24 @@ $permissions = $_SESSION['user_permissions'] ?? [];
         <p class="mt-2 text-sm text-pink-50">Cargo: <?= htmlspecialchars($roleNome, ENT_QUOTES, 'UTF-8') ?></p>
         <p class="mt-1 text-sm text-pink-50">Acompanhe o salão com indicadores reais e atualizados.</p>
     </div>
+
+    <?php if ($caixaStatusHoje !== null): ?>
+        <div class="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-base font-semibold text-slate-800">Caixa diário</h2>
+                    <?php if ($caixaStatusHoje === 'nao_aberto'): ?>
+                        <p class="mt-1 text-sm text-amber-700">Caixa do dia ainda não foi aberto.</p>
+                    <?php elseif ($caixaStatusHoje === 'fechado'): ?>
+                        <p class="mt-1 text-sm text-slate-600">Caixa do dia já foi fechado.</p>
+                    <?php endif; ?>
+                </div>
+                <a href="caixa.php" class="rounded-2xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700">
+                    <?= $caixaStatusHoje === 'nao_aberto' ? 'Abrir Caixa' : ($caixaStatusHoje === 'fechado' ? 'Ver Caixa' : 'Ir para Caixa') ?>
+                </a>
+            </div>
+        </div>
+    <?php endif; ?>
 
     <div class="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
         <div class="flex items-center justify-between gap-3">
