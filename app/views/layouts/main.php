@@ -8,11 +8,18 @@
     <link rel="stylesheet" href="<?= APP_ASSETS_URL ?>/css/app.css">
 </head>
 <body class="min-h-screen bg-slate-100 text-slate-800">
-    <?php require __DIR__ . '/../partials/header.php'; ?>
+    <div class="min-h-screen lg:flex">
+        <?php require __DIR__ . '/../partials/sidebar.php'; ?>
 
-    <main class="mx-auto max-w-6xl px-4 py-5 pb-24">
-        <?= $content ?>
-    </main>
+        <div class="min-w-0 flex-1 lg:pl-72">
+            <?php require __DIR__ . '/../partials/topbar.php'; ?>
+
+            <main class="mx-auto max-w-7xl px-4 py-5 pb-24 sm:px-6 lg:px-8">
+                <?php require __DIR__ . '/../partials/breadcrumb.php'; ?>
+                <?= $content ?>
+            </main>
+        </div>
+    </div>
 
     <?php require __DIR__ . '/../partials/bottom-nav.php'; ?>
     <script src="<?= APP_ASSETS_URL ?>/js/app.js"></script>
