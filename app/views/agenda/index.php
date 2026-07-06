@@ -196,7 +196,7 @@ $todayDate = (new DateTimeImmutable('today'))->format('Y-m-d');
                                 <a href="agenda.php?action=show&id=<?= (int)$ocupado['id'] ?>&data=<?= urlencode($dataSelecionada) ?>" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">Detalhes</a>
                                 <?php if ($canManage): ?>
                                     <a href="agenda.php?action=edit&id=<?= (int)$ocupado['id'] ?>&data=<?= urlencode($dataSelecionada) ?>" class="rounded-xl bg-slate-800 px-3 py-2 text-xs font-semibold text-white">Editar</a>
-                                    <form method="post" class="inline">
+                                    <form method="post" class="inline" onsubmit="return confirm('Confirmar conclusão deste atendimento?');">
                                         <?= csrfField() ?>
                                         <input type="hidden" name="acao" value="complete">
                                         <input type="hidden" name="complete" value="<?= (int)$ocupado['id'] ?>">
@@ -248,7 +248,7 @@ $todayDate = (new DateTimeImmutable('today'))->format('Y-m-d');
                     <a href="agenda.php?action=show&id=<?= (int)$agendamento['id'] ?>&data=<?= urlencode($dataSelecionada) ?>" class="flex-1 rounded-2xl border border-slate-300 px-3 py-3 text-center text-sm font-semibold text-slate-700">Ver detalhes</a>
                     <?php if ($canManage): ?>
                         <a href="agenda.php?action=edit&id=<?= (int)$agendamento['id'] ?>&data=<?= urlencode($dataSelecionada) ?>" class="flex-1 rounded-2xl bg-slate-800 px-3 py-3 text-center text-sm font-semibold text-white">Editar</a>
-                        <form method="post" class="flex-1">
+                        <form method="post" class="flex-1" onsubmit="return confirm('Confirmar conclusão deste atendimento?');">
                             <?= csrfField() ?>
                             <input type="hidden" name="acao" value="complete">
                             <input type="hidden" name="complete" value="<?= (int)$agendamento['id'] ?>">

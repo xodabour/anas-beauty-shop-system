@@ -127,7 +127,7 @@ $caixaFechado = $caixa && ($caixa['status'] ?? '') === 'fechado';
                 </form>
             </div>
 
-            <form method="post" class="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+            <form method="post" class="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm" onsubmit="return confirm('Confirmar fechamento do caixa? Após fechar, não será possível registrar novas movimentações hoje.');">
                 <?= csrfField() ?>
                 <input type="hidden" name="acao" value="fechar">
                 <input type="hidden" name="caixa_id" value="<?= (int)($caixa['id'] ?? 0) ?>">
