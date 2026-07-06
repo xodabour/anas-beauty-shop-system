@@ -354,6 +354,64 @@ Rodada de revisao apos RBAC, uploads e logs, focada em corrigir problemas reais 
 - Nao foi possivel executar `php -l` nesta maquina porque o comando `php` nao esta disponivel no PATH.
 - Verificacoes estaticas confirmaram ausencia de SQL direto em `public` e ausencia de links GET para acoes mutaveis antigas.
 
+## Sprint 16 - Configuracoes Avancadas da Plataforma
+
+Nesta sprint o modulo de configuracoes foi ampliado para um painel administrativo completo, mantendo a arquitetura existente com Models, Services e Views.
+
+### Arquivos criados
+
+- `app/Models/AgendaBloqueio.php`: model para cadastro, listagem e busca de conflitos de bloqueios da agenda.
+- `app/views/configuracoes/bloqueios.php`: tela de gerenciamento de feriados, ferias, treinamentos, manutencoes e bloqueios personalizados.
+- `app/views/configuracoes/regras.php`: tela de regras operacionais da agenda.
+- `database/sprint16_configuracoes_avancadas.sql`: migracao incremental para bancos existentes.
+
+### Arquivos alterados
+
+- `database/schema.sql`: adiciona campos de configuracao geral, identidade visual, regras da agenda, notificacoes e a tabela `agenda_bloqueios`.
+- `app/Models/Configuracao.php`: persiste dados gerais, identidade visual e regras da agenda.
+- `app/Models/NotificacaoConfiguracao.php`: persiste canais, automacoes e mensagem personalizada.
+- `app/Services/ConfiguracaoService.php`: centraliza carregamento, sanitizacao, validacao de cores, regras, bloqueios e resumo do sistema.
+- `app/Services/AgendaService.php`: valida antecedencia minima/maxima, expediente, bloqueios, encaixes, sobreposicoes e intervalos.
+- `public/configuracoes.php`: coordena as novas abas e acoes via POST, CSRF, RBAC e logs.
+- `public/agenda.php`: envia informacoes de bloqueio para o resumo da agenda.
+- `public/dashboard.php`: carrega o resumo de configuracao do sistema.
+- `app/views/configuracoes/index.php`: amplia dados gerais, contatos, endereco, CNPJ, cores e arquivos visuais.
+- `app/views/configuracoes/horarios.php`: atualiza navegacao das abas.
+- `app/views/configuracoes/feriados.php`: mantem a view legada apontando para a nova aba de bloqueios.
+- `app/views/configuracoes/notificacoes.php`: adiciona lembrete automatico, confirmacao automatica e mensagem personalizada.
+- `app/views/agenda/index.php`: exibe aviso de bloqueio ativo no dia.
+- `app/views/dashboard/index.php`: adiciona o card "Configuracao do sistema".
+
+### Alteracoes no banco
+
+- `configuracoes`: novos campos `site`, `cnpj`, `favicon`, `logo_horizontal`, `logo_quadrada`, `cor_destaque`, `duracao_padrao`, `tempo_minimo_atendimentos`, `tempo_limpeza`, `antecedencia_minima_horas`, `antecedencia_maxima_dias`, `permitir_encaixe` e `permitir_sobrepostos`.
+- `agenda_bloqueios`: nova tabela com tipo, descricao, data, hora inicial, hora final, profissional opcional e status ativo.
+- `notificacoes_config`: novos campos `lembrete_automatico`, `confirmacao_automatica` e `mensagem_personalizada`.
+
+### Fluxo das configuracoes
+
+- A rota `public/configuracoes.php` aceita apenas POST para alteracoes.
+- Todos os formularios usam `csrfField()` e validacao por `verifyCsrfToken()`.
+- Administrador pode alterar configuracoes; Recepcionista acessa em leitura conforme RBAC existente.
+- Cada alteracao bem-sucedida registra auditoria por `LogService`.
+- Dados e regras sao tratados em `ConfiguracaoService`; as Views apenas exibem formularios e valores.
+
+### Integracao com AgendaService
+
+- O expediente por dia continua vindo de `configuracoes_horarios`.
+- Bloqueios ativos em `agenda_bloqueios` bloqueiam horarios automaticamente, com escopo global ou por profissional.
+- Feriados legados continuam respeitados para compatibilidade.
+- Regras globais controlam antecedencia minima/maxima, intervalo padrao, duracao padrao, tempo de limpeza, tempo minimo entre atendimentos, encaixe e sobreposicao.
+- `permitir_encaixe` libera horarios fora do intervalo padrao.
+- `permitir_sobrepostos` libera conflito com agendamentos existentes.
+
+### Permissoes e logs
+
+- Administrador: altera geral, identidade visual, expediente, bloqueios, regras e notificacoes.
+- Recepcionista: visualiza configuracoes em modo leitura.
+- Profissional: sem acesso ao modulo de configuracoes.
+- Logs registrados em modulo `Configuracoes` e, para uploads visuais, tambem em `Uploads`.
+
 ## Observações
 
 - O projeto segue uma estrutura simples, sem framework.
