@@ -67,7 +67,7 @@ class ConfiguracaoService
         }
 
         if ($tipo === 'notificacoes') {
-            $this->notificacaoModel->salvar($dados);
+            $this->notificacaoModel->salvar($this->sanitizarNotificacoes($dados));
         }
     }
 
@@ -355,12 +355,17 @@ class ConfiguracaoService
 
     private function sanitizarGeral(array $dados): array
     {
+        $site = trim($dados['site'] ?? '');
+        if ($site !== '' && !filter_var($site, FILTER_VALIDATE_URL)) {
+            throw new RuntimeException('Informe uma URL valida para o site.');
+        }
+
         return [
             'nome_salao' => trim($dados['nome_salao'] ?? ''),
             'telefone' => trim($dados['telefone'] ?? ''),
             'whatsapp' => trim($dados['whatsapp'] ?? ''),
             'email' => filter_var(trim($dados['email'] ?? ''), FILTER_VALIDATE_EMAIL) ? trim($dados['email'] ?? '') : '',
-            'site' => trim($dados['site'] ?? ''),
+            'site' => $site,
             'endereco' => trim($dados['endereco'] ?? ''),
             'cidade' => trim($dados['cidade'] ?? ''),
             'estado' => trim($dados['estado'] ?? ''),
@@ -377,35 +382,64 @@ class ConfiguracaoService
     private function sanitizarRegras(array $dados): array
     {
         return [
-            'tempo_minimo_atendimentos' => max(0, (int)($dados['tempo_minimo_atendimentos'] ?? 0)),
-            'tempo_limpeza' => max(0, (int)($dados['tempo_limpeza'] ?? 0)),
-            'antecedencia_minima_horas' => max(0, (int)($dados['antecedencia_minima_horas'] ?? 0)),
-            'antecedencia_maxima_dias' => max(1, (int)($dados['antecedencia_maxima_dias'] ?? 90)),
+            'tempo_minimo_atendimentos' => $this->inteiroEntre($dados, 'tempo_minimo_atendimentos', 0, 240, 0, 'Tempo minimo entre atendimentos'),
+            'tempo_limpeza' => $this->inteiroEntre($dados, 'tempo_limpeza', 0, 240, 0, 'Tempo de limpeza'),
+            'antecedencia_minima_horas' => $this->inteiroEntre($dados, 'antecedencia_minima_horas', 0, 720, 0, 'Antecedencia minima'),
+            'antecedencia_maxima_dias' => $this->inteiroEntre($dados, 'antecedencia_maxima_dias', 1, 365, 90, 'Antecedencia maxima'),
             'permitir_encaixe' => !empty($dados['permitir_encaixe']),
             'permitir_sobrepostos' => !empty($dados['permitir_sobrepostos']),
-            'intervalo_padrao' => max(5, (int)($dados['intervalo_padrao'] ?? 30)),
-            'duracao_padrao' => max(5, (int)($dados['duracao_padrao'] ?? 60)),
+            'intervalo_padrao' => $this->inteiroEntre($dados, 'intervalo_padrao', 5, 240, 30, 'Intervalo padrao'),
+            'duracao_padrao' => $this->inteiroEntre($dados, 'duracao_padrao', 5, 480, 60, 'Duracao padrao'),
         ];
     }
 
     private function sanitizarHorario(array $dados): array
     {
+        $aberto = !empty($dados['aberto']);
+        $horaInicio = $this->normalizarHora($dados['hora_inicio'] ?? null, 'Horario de inicio');
+        $horaFim = $this->normalizarHora($dados['hora_fim'] ?? null, 'Horario de fim');
+        $almocoInicio = $this->normalizarHora($dados['almoco_inicio'] ?? null, 'Inicio do almoco');
+        $almocoFim = $this->normalizarHora($dados['almoco_fim'] ?? null, 'Fim do almoco');
+
+        if ($aberto) {
+            if ($horaInicio === null || $horaFim === null) {
+                throw new RuntimeException('Informe inicio e fim do expediente para dias abertos.');
+            }
+
+            if (!$this->horaMenorQue($horaInicio, $horaFim)) {
+                throw new RuntimeException('O horario de inicio deve ser menor que o horario de fim.');
+            }
+        }
+
+        if (($almocoInicio === null) !== ($almocoFim === null)) {
+            throw new RuntimeException('Informe inicio e fim do almoco, ou deixe ambos em branco.');
+        }
+
+        if ($almocoInicio !== null && !$this->horaMenorQue($almocoInicio, $almocoFim)) {
+            throw new RuntimeException('O inicio do almoco deve ser menor que o fim do almoco.');
+        }
+
         return [
-            'aberto' => !empty($dados['aberto']),
-            'hora_inicio' => $this->normalizarHora($dados['hora_inicio'] ?? null),
-            'hora_fim' => $this->normalizarHora($dados['hora_fim'] ?? null),
-            'almoco_inicio' => $this->normalizarHora($dados['almoco_inicio'] ?? null),
-            'almoco_fim' => $this->normalizarHora($dados['almoco_fim'] ?? null),
-            'intervalo_agendamentos' => max(5, (int)($dados['intervalo_agendamentos'] ?? 30)),
-            'tempo_limpeza' => max(0, (int)($dados['tempo_limpeza'] ?? 0)),
+            'aberto' => $aberto,
+            'hora_inicio' => $horaInicio,
+            'hora_fim' => $horaFim,
+            'almoco_inicio' => $almocoInicio,
+            'almoco_fim' => $almocoFim,
+            'intervalo_agendamentos' => $this->inteiroEntre($dados, 'intervalo_agendamentos', 5, 240, 30, 'Intervalo de agendamentos'),
+            'tempo_limpeza' => $this->inteiroEntre($dados, 'tempo_limpeza', 0, 240, 0, 'Tempo de limpeza'),
         ];
     }
 
     private function sanitizarFeriado(array $dados): array
     {
+        $descricao = preg_replace('/\s+/', ' ', trim($dados['descricao'] ?? ''));
+        if ($descricao === '') {
+            throw new RuntimeException('A descricao do feriado e obrigatoria.');
+        }
+
         return [
-            'data' => $dados['data'] ?? date('Y-m-d'),
-            'descricao' => trim($dados['descricao'] ?? ''),
+            'data' => $this->validarData($dados['data'] ?? '', 'Data do feriado'),
+            'descricao' => $descricao,
             'recorrente' => !empty($dados['recorrente']),
         ];
     }
@@ -414,15 +448,55 @@ class ConfiguracaoService
     {
         $tipos = ['feriado', 'ferias', 'treinamento', 'manutencao', 'personalizado'];
         $tipo = $dados['tipo'] ?? 'personalizado';
+        if (!in_array($tipo, $tipos, true)) {
+            throw new RuntimeException('Tipo de bloqueio invalido.');
+        }
+
+        $descricao = preg_replace('/\s+/', ' ', trim($dados['descricao'] ?? ''));
+        if ($descricao === '') {
+            throw new RuntimeException('A descricao do bloqueio e obrigatoria.');
+        }
+
+        $horaInicio = $this->normalizarHora($dados['hora_inicio'] ?? null, 'Hora inicio do bloqueio');
+        $horaFim = $this->normalizarHora($dados['hora_fim'] ?? null, 'Hora fim do bloqueio');
+        if (($horaInicio === null) !== ($horaFim === null)) {
+            throw new RuntimeException('Informe hora inicio e hora fim do bloqueio, ou deixe ambas em branco.');
+        }
+
+        if ($horaInicio !== null && !$this->horaMenorQue($horaInicio, $horaFim)) {
+            throw new RuntimeException('A hora inicio do bloqueio deve ser menor que a hora fim.');
+        }
+
+        $profissionalId = !empty($dados['profissional_id']) ? (int)$dados['profissional_id'] : null;
+        if ($profissionalId !== null) {
+            $profissional = $this->profissionalModel->find($profissionalId);
+            if (!$profissional || empty($profissional['ativo'])) {
+                throw new RuntimeException('Profissional do bloqueio invalido ou inativo.');
+            }
+        }
 
         return [
-            'tipo' => in_array($tipo, $tipos, true) ? $tipo : 'personalizado',
-            'descricao' => trim($dados['descricao'] ?? ''),
-            'data' => $dados['data'] ?? date('Y-m-d'),
-            'hora_inicio' => $this->normalizarHora($dados['hora_inicio'] ?? null),
-            'hora_fim' => $this->normalizarHora($dados['hora_fim'] ?? null),
-            'profissional_id' => !empty($dados['profissional_id']) ? (int)$dados['profissional_id'] : null,
+            'tipo' => $tipo,
+            'descricao' => $descricao,
+            'data' => $this->validarData($dados['data'] ?? '', 'Data do bloqueio'),
+            'hora_inicio' => $horaInicio,
+            'hora_fim' => $horaFim,
+            'profissional_id' => $profissionalId,
             'ativo' => !empty($dados['ativo']),
+        ];
+    }
+
+    private function sanitizarNotificacoes(array $dados): array
+    {
+        return [
+            'lembrar_cliente' => !empty($dados['lembrar_cliente']) ? 1 : 0,
+            'horas_antes' => $this->inteiroEntre($dados, 'horas_antes', 1, 720, 24, 'Horas antes'),
+            'lembrar_profissional' => !empty($dados['lembrar_profissional']) ? 1 : 0,
+            'email_ativo' => !empty($dados['email_ativo']) ? 1 : 0,
+            'whatsapp_ativo' => !empty($dados['whatsapp_ativo']) ? 1 : 0,
+            'lembrete_automatico' => !empty($dados['lembrete_automatico']) ? 1 : 0,
+            'confirmacao_automatica' => !empty($dados['confirmacao_automatica']) ? 1 : 0,
+            'mensagem_personalizada' => trim($dados['mensagem_personalizada'] ?? ''),
         ];
     }
 
@@ -432,15 +506,54 @@ class ConfiguracaoService
         return preg_match('/^#[0-9A-Fa-f]{6}$/', $cor) ? strtoupper($cor) : $padrao;
     }
 
-    private function normalizarHora(?string $hora): ?string
+    private function normalizarHora(?string $hora, string $campo): ?string
     {
         $hora = trim((string)$hora);
         if ($hora === '') {
             return null;
         }
 
-        $date = DateTime::createFromFormat('H:i', $hora) ?: DateTime::createFromFormat('H:i:s', $hora);
-        return $date ? $date->format('H:i:s') : null;
+        $date = DateTime::createFromFormat('H:i', $hora);
+        if (!$date || $date->format('H:i') !== $hora) {
+            throw new RuntimeException($campo . ' deve estar no formato HH:MM.');
+        }
+
+        return $date->format('H:i:s');
+    }
+
+    private function validarData(string $data, string $campo): string
+    {
+        $data = trim($data);
+        $date = DateTimeImmutable::createFromFormat('Y-m-d', $data);
+        if (!$date || $date->format('Y-m-d') !== $data) {
+            throw new RuntimeException($campo . ' deve ser uma data valida no formato AAAA-MM-DD.');
+        }
+
+        return $data;
+    }
+
+    private function inteiroEntre(array $dados, string $campo, int $minimo, int $maximo, int $padrao, string $rotulo): int
+    {
+        $valor = $dados[$campo] ?? $padrao;
+        if (is_string($valor)) {
+            $valor = trim($valor);
+        }
+
+        if (!is_int($valor) && !preg_match('/^-?\d+$/', (string)$valor)) {
+            throw new RuntimeException($rotulo . ' deve ser um numero inteiro.');
+        }
+
+        $valor = (int)$valor;
+        if ($valor < $minimo || $valor > $maximo) {
+            throw new RuntimeException($rotulo . ' deve estar entre ' . $minimo . ' e ' . $maximo . '.');
+        }
+
+        return $valor;
+    }
+
+    private function horaMenorQue(string $horaInicio, string $horaFim): bool
+    {
+        return strtotime($horaInicio) < strtotime($horaFim);
     }
 
     private function calcularHoraFim(string $horaInicio, int $duracao): string
