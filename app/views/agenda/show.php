@@ -6,6 +6,7 @@ $pagamentos = $pagamentos ?? [];
 $totalRecebido = (float)($totalRecebido ?? 0);
 $saldoPendente = (float)($saldoPendente ?? 0);
 $formasPagamento = $formasPagamento ?? [];
+$financeiroStatus = $financeiroStatus ?? null;
 $flashSuccess = getFlash('success');
 $flashError = getFlash('error');
 ?>
@@ -54,7 +55,12 @@ $flashError = getFlash('error');
     </div>
 
     <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <h2 class="text-base font-semibold text-slate-800">Pagamento</h2>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-base font-semibold text-slate-800">Pagamento</h2>
+            <?php if ($financeiroStatus): ?>
+                <span class="rounded-full px-3 py-1 text-xs font-semibold <?= htmlspecialchars($financeiroStatus['class'], ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($financeiroStatus['label'], ENT_QUOTES, 'UTF-8') ?></span>
+            <?php endif; ?>
+        </div>
 
         <div class="mt-3 grid gap-3 text-sm sm:grid-cols-3">
             <div class="rounded-lg bg-slate-50 p-3">

@@ -51,6 +51,37 @@ class Pagamento extends BaseModel
         return (float)($resultado['total'] ?? 0);
     }
 
+    public function totaisRecebidosPorAgendamentos(array $agendamentoIds): array
+    {
+        $agendamentoIds = array_values(array_unique(array_filter(array_map('intval', $agendamentoIds), static fn($id) => $id > 0)));
+        if (empty($agendamentoIds) || !$this->tabelaExiste('pagamentos')) {
+            return [];
+        }
+
+        $placeholders = [];
+        $params = ['status' => 'recebido'];
+        foreach ($agendamentoIds as $index => $agendamentoId) {
+            $param = 'id' . $index;
+            $placeholders[] = ':' . $param;
+            $params[$param] = $agendamentoId;
+        }
+
+        $linhas = $this->fetchAll(
+            'SELECT agendamento_id, COALESCE(SUM(valor), 0) AS total
+             FROM pagamentos
+             WHERE status = :status AND agendamento_id IN (' . implode(',', $placeholders) . ')
+             GROUP BY agendamento_id',
+            $params
+        );
+
+        $totais = [];
+        foreach ($linhas as $linha) {
+            $totais[(int)$linha['agendamento_id']] = (float)$linha['total'];
+        }
+
+        return $totais;
+    }
+
     public function registrar(array $dados): int
     {
         $this->execute(
@@ -66,5 +97,22 @@ class Pagamento extends BaseModel
         );
 
         return (int)$this->pdo->lastInsertId();
+    }
+
+    private function tabelaExiste(string $nome): bool
+    {
+        try {
+            $resultado = $this->fetchOne(
+                'SELECT 1
+                 FROM information_schema.TABLES
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :nome
+                 LIMIT 1',
+                ['nome' => $nome]
+            );
+
+            return $resultado !== null;
+        } catch (Throwable $e) {
+            return false;
+        }
     }
 }

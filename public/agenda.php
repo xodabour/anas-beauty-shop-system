@@ -8,6 +8,7 @@ require_once __DIR__ . '/../app/Models/Cliente.php';
 require_once __DIR__ . '/../app/Models/Profissional.php';
 require_once __DIR__ . '/../app/Models/Procedimento.php';
 require_once __DIR__ . '/../app/Models/Agendamento.php';
+require_once __DIR__ . '/../app/Models/Pagamento.php';
 require_once __DIR__ . '/../app/Services/AuthService.php';
 require_once __DIR__ . '/../app/Services/LogService.php';
 require_once __DIR__ . '/../app/Services/PagamentoService.php';
@@ -25,6 +26,7 @@ $canManage = $authService->possuiRole('Administrador');
 $profissionalModel = new Profissional($pdo);
 $procedimentoModel = new Procedimento($pdo);
 $agendamentoModel = new Agendamento($pdo);
+$pagamentoModel = new Pagamento($pdo);
 $pagamentoService = new PagamentoService($pdo);
 $statusOptions = $agendamentoModel->statusOptions();
 $statusPadraoId = $agendamentoModel->statusIdPadrao() ?? $agendamentoModel->primeiroStatusId();
@@ -69,6 +71,41 @@ function montarProcedimentosPorProfissional(array $profissionais, array $procedi
     }
 
     return $mapa;
+}
+
+function montarStatusFinanceiroAgenda(array $agendamentos, Pagamento $pagamentoModel): array
+{
+    $agendamentoIds = array_map(static fn($agendamento) => (int)($agendamento['id'] ?? 0), $agendamentos);
+    $totaisRecebidos = $pagamentoModel->totaisRecebidosPorAgendamentos($agendamentoIds);
+    $statusFinanceiro = [];
+
+    foreach ($agendamentos as $agendamento) {
+        $agendamentoId = (int)($agendamento['id'] ?? 0);
+        $valor = round((float)($agendamento['valor'] ?? 0), 2);
+        if ($agendamentoId <= 0 || $valor <= 0) {
+            continue;
+        }
+
+        $totalRecebido = round((float)($totaisRecebidos[$agendamentoId] ?? 0), 2);
+        if ($totalRecebido >= $valor) {
+            $statusFinanceiro[$agendamentoId] = [
+                'label' => 'Pago',
+                'class' => 'bg-emerald-100 text-emerald-700',
+            ];
+        } elseif ($totalRecebido > 0) {
+            $statusFinanceiro[$agendamentoId] = [
+                'label' => 'Parcial',
+                'class' => 'bg-amber-100 text-amber-700',
+            ];
+        } else {
+            $statusFinanceiro[$agendamentoId] = [
+                'label' => 'Pendente',
+                'class' => 'bg-slate-100 text-slate-700',
+            ];
+        }
+    }
+
+    return $statusFinanceiro;
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -290,10 +327,17 @@ if ($action === 'show' && $id > 0) {
         exit;
     }
 
-    $pagamentos = $pagamentoService->listarPagamentosPorAgendamento((int)$agendamento['id']);
-    $totalRecebido = $pagamentoService->totalRecebidoPorAgendamento((int)$agendamento['id']);
+    try {
+        $pagamentos = $pagamentoService->listarPagamentosPorAgendamento((int)$agendamento['id']);
+        $totalRecebido = $pagamentoService->totalRecebidoPorAgendamento((int)$agendamento['id']);
+        $formasPagamento = $pagamentoService->listarFormasAtivas();
+    } catch (Throwable $e) {
+        $pagamentos = [];
+        $totalRecebido = 0.0;
+        $formasPagamento = [];
+    }
     $saldoPendente = max(0.0, round((float)($agendamento['valor'] ?? 0) - $totalRecebido, 2));
-    $formasPagamento = $pagamentoService->listarFormasAtivas();
+    $financeiroStatus = montarStatusFinanceiroAgenda([$agendamento], $pagamentoModel);
 
     renderView('agenda/show', [
         'agendamento' => $agendamento,
@@ -303,6 +347,7 @@ if ($action === 'show' && $id > 0) {
         'totalRecebido' => $totalRecebido,
         'saldoPendente' => $saldoPendente,
         'formasPagamento' => $formasPagamento,
+        'financeiroStatus' => $financeiroStatus[(int)$agendamento['id']] ?? null,
     ]);
     exit;
 }
@@ -321,4 +366,5 @@ renderView('agenda/index', [
     'bloqueioDia' => $configuracaoService->verificarBloqueio($dataSelecionada, '00:00:00', '23:59:59'),
     'statusOptions' => $statusOptions,
     'statusIds' => $statusIdsAgenda,
+    'financeiroStatus' => montarStatusFinanceiroAgenda($agendamentos, $pagamentoModel),
 ]);
