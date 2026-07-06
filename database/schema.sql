@@ -358,10 +358,12 @@ CREATE TABLE IF NOT EXISTS notificacoes_config (
 INSERT INTO roles (nome, descricao) VALUES
 ('Administrador', 'Acesso total ao sistema.'),
 ('Recepcionista', 'Acesso operacional ao dashboard, agenda, clientes e procedimentos.'),
-('Profissional', 'Acesso restrito a dashboard, agenda própria e clientes.');
+('Profissional', 'Acesso restrito a dashboard, agenda própria e clientes.')
+ON DUPLICATE KEY UPDATE
+    descricao = VALUES(descricao);
 
-INSERT INTO usuarios (nome, email, senha, role_id, ativo) VALUES
-('Ana Silva', 'ana@beautyshop.com', '$2y$10$9gkIFsN5qU/1c8Qk7d0SZefR2sJ7B5wVHd6D5sl7a2L6S8UWb2Q5q', 1, 1);
+-- Usuario administrador inicial deve ser criado manualmente no ambiente.
+-- Evita manter credenciais de bootstrap/producao no schema consolidado.
 
 INSERT INTO status_agendamento (nome) VALUES
 ('Agendado'),
@@ -369,7 +371,9 @@ INSERT INTO status_agendamento (nome) VALUES
 ('Em atendimento'),
 ('Concluído'),
 ('Cancelado'),
-('Faltou');
+('Faltou')
+ON DUPLICATE KEY UPDATE
+    nome = VALUES(nome);
 
 INSERT INTO formas_pagamento (nome, slug, ativo) VALUES
 ('Dinheiro', 'dinheiro', 1),
@@ -381,6 +385,7 @@ ON DUPLICATE KEY UPDATE
     ativo = VALUES(ativo);
 
 INSERT INTO configuracoes (
+    id,
     nome_salao,
     telefone,
     whatsapp,
@@ -413,6 +418,7 @@ INSERT INTO configuracoes (
     almoco_inicio,
     almoco_fim
 ) VALUES (
+    1,
     'Ana\'s Beauty Shop',
     '(11) 99999-9999',
     '(11) 99999-9999',
@@ -444,7 +450,8 @@ INSERT INTO configuracoes (
     '19:00:00',
     '12:00:00',
     '13:00:00'
-);
+)
+ON DUPLICATE KEY UPDATE id = VALUES(id);
 
 INSERT INTO configuracoes_horarios (
     dia_semana,
