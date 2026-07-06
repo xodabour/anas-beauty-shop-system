@@ -2,6 +2,12 @@
 $agendamento = $agendamento ?? [];
 $canManage = $canManage ?? false;
 $dataSelecionada = $dataSelecionada ?? ($agendamento['data'] ?? date('Y-m-d'));
+$pagamentos = $pagamentos ?? [];
+$totalRecebido = (float)($totalRecebido ?? 0);
+$saldoPendente = (float)($saldoPendente ?? 0);
+$formasPagamento = $formasPagamento ?? [];
+$flashSuccess = getFlash('success');
+$flashError = getFlash('error');
 ?>
 <section class="space-y-4">
     <div class="rounded-3xl bg-slate-900 p-4 text-white">
@@ -9,16 +15,28 @@ $dataSelecionada = $dataSelecionada ?? ($agendamento['data'] ?? date('Y-m-d'));
         <h1 class="text-xl font-semibold">Detalhes</h1>
     </div>
 
+    <?php if ($flashSuccess): ?>
+        <div class="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700">
+            <?= htmlspecialchars($flashSuccess, ENT_QUOTES, 'UTF-8') ?>
+        </div>
+    <?php endif; ?>
+
+    <?php if ($flashError): ?>
+        <div class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            <?= htmlspecialchars($flashError, ENT_QUOTES, 'UTF-8') ?>
+        </div>
+    <?php endif; ?>
+
     <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div class="space-y-3 text-sm text-slate-700">
-            <div><span class="font-semibold">Cliente:</span> <?= htmlspecialchars($agendamento['cliente_nome'] ?? 'Não informado', ENT_QUOTES, 'UTF-8') ?></div>
-            <div><span class="font-semibold">Profissional:</span> <?= htmlspecialchars($agendamento['profissional_nome'] ?? 'Não informado', ENT_QUOTES, 'UTF-8') ?></div>
-            <div><span class="font-semibold">Procedimento:</span> <?= htmlspecialchars($agendamento['procedimento_nome'] ?? 'Não informado', ENT_QUOTES, 'UTF-8') ?></div>
+            <div><span class="font-semibold">Cliente:</span> <?= htmlspecialchars($agendamento['cliente_nome'] ?? 'Nao informado', ENT_QUOTES, 'UTF-8') ?></div>
+            <div><span class="font-semibold">Profissional:</span> <?= htmlspecialchars($agendamento['profissional_nome'] ?? 'Nao informado', ENT_QUOTES, 'UTF-8') ?></div>
+            <div><span class="font-semibold">Procedimento:</span> <?= htmlspecialchars($agendamento['procedimento_nome'] ?? 'Nao informado', ENT_QUOTES, 'UTF-8') ?></div>
             <div><span class="font-semibold">Data:</span> <?= htmlspecialchars($agendamento['data'] ?? '', ENT_QUOTES, 'UTF-8') ?></div>
-            <div><span class="font-semibold">Horário:</span> <?= htmlspecialchars(($agendamento['hora_inicio'] ?? '') . ' - ' . ($agendamento['hora_fim'] ?? ''), ENT_QUOTES, 'UTF-8') ?></div>
+            <div><span class="font-semibold">Horario:</span> <?= htmlspecialchars(($agendamento['hora_inicio'] ?? '') . ' - ' . ($agendamento['hora_fim'] ?? ''), ENT_QUOTES, 'UTF-8') ?></div>
             <div><span class="font-semibold">Status:</span> <?= htmlspecialchars($agendamento['status_nome'] ?? 'Agendado', ENT_QUOTES, 'UTF-8') ?></div>
-            <div><span class="font-semibold">Valor:</span> R$ <?= htmlspecialchars((string)($agendamento['valor'] ?? '0,00'), ENT_QUOTES, 'UTF-8') ?></div>
-            <div><span class="font-semibold">Observações:</span> <?= nl2br(htmlspecialchars($agendamento['observacoes'] ?? 'Nenhuma.', ENT_QUOTES, 'UTF-8')) ?></div>
+            <div><span class="font-semibold">Valor:</span> R$ <?= number_format((float)($agendamento['valor'] ?? 0), 2, ',', '.') ?></div>
+            <div><span class="font-semibold">Observacoes:</span> <?= nl2br(htmlspecialchars($agendamento['observacoes'] ?? 'Nenhuma.', ENT_QUOTES, 'UTF-8')) ?></div>
         </div>
 
         <div class="mt-4 flex flex-wrap gap-2">
@@ -33,5 +51,77 @@ $dataSelecionada = $dataSelecionada ?? ($agendamento['data'] ?? date('Y-m-d'));
             <?php endif; ?>
             <a href="agenda.php?data=<?= urlencode($dataSelecionada) ?>" class="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700">Voltar</a>
         </div>
+    </div>
+
+    <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <h2 class="text-base font-semibold text-slate-800">Pagamento</h2>
+
+        <div class="mt-3 grid gap-3 text-sm sm:grid-cols-3">
+            <div class="rounded-lg bg-slate-50 p-3">
+                <p class="text-slate-500">Valor do atendimento</p>
+                <p class="mt-1 font-semibold text-slate-800">R$ <?= number_format((float)($agendamento['valor'] ?? 0), 2, ',', '.') ?></p>
+            </div>
+            <div class="rounded-lg bg-slate-50 p-3">
+                <p class="text-slate-500">Total recebido</p>
+                <p class="mt-1 font-semibold text-slate-800">R$ <?= number_format($totalRecebido, 2, ',', '.') ?></p>
+            </div>
+            <div class="rounded-lg bg-slate-50 p-3">
+                <p class="text-slate-500">Saldo pendente</p>
+                <p class="mt-1 font-semibold text-slate-800">R$ <?= number_format($saldoPendente, 2, ',', '.') ?></p>
+            </div>
+        </div>
+
+        <div class="mt-4">
+            <h3 class="text-sm font-semibold text-slate-700">Historico de pagamentos</h3>
+            <?php if (empty($pagamentos)): ?>
+                <p class="mt-2 text-sm text-slate-500">Nenhum pagamento registrado.</p>
+            <?php else: ?>
+                <div class="mt-2 space-y-2">
+                    <?php foreach ($pagamentos as $pagamento): ?>
+                        <div class="rounded-lg border border-slate-200 p-3 text-sm text-slate-700">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <span class="font-semibold">R$ <?= number_format((float)($pagamento['valor'] ?? 0), 2, ',', '.') ?></span>
+                                <span><?= htmlspecialchars($pagamento['forma_pagamento_nome'] ?? 'Forma nao informada', ENT_QUOTES, 'UTF-8') ?></span>
+                                <span><?= htmlspecialchars($pagamento['data_pagamento'] ?? '', ENT_QUOTES, 'UTF-8') ?></span>
+                            </div>
+                            <?php if (!empty($pagamento['observacoes'])): ?>
+                                <p class="mt-2 text-slate-500"><?= nl2br(htmlspecialchars($pagamento['observacoes'], ENT_QUOTES, 'UTF-8')) ?></p>
+                            <?php endif; ?>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
+
+        <?php if ($canManage): ?>
+            <form method="post" class="mt-4 space-y-3 border-t border-slate-200 pt-4">
+                <?= csrfField() ?>
+                <input type="hidden" name="acao" value="registrar_pagamento">
+                <input type="hidden" name="agendamento_id" value="<?= (int)($agendamento['id'] ?? 0) ?>">
+
+                <div class="grid gap-3 sm:grid-cols-2">
+                    <div>
+                        <label class="mb-1 block text-sm font-medium text-slate-700">Forma de pagamento</label>
+                        <select name="forma_pagamento_id" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-200">
+                            <option value="">Selecione</option>
+                            <?php foreach ($formasPagamento as $formaPagamento): ?>
+                                <option value="<?= (int)$formaPagamento['id'] ?>"><?= htmlspecialchars($formaPagamento['nome'], ENT_QUOTES, 'UTF-8') ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="mb-1 block text-sm font-medium text-slate-700">Valor</label>
+                        <input type="text" name="valor" required value="<?= $saldoPendente > 0 ? htmlspecialchars(number_format($saldoPendente, 2, ',', '.'), ENT_QUOTES, 'UTF-8') : '' ?>" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-200">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="mb-1 block text-sm font-medium text-slate-700">Observacoes</label>
+                    <textarea name="observacoes" rows="3" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-200"></textarea>
+                </div>
+
+                <button type="submit" <?= ($saldoPendente <= 0 || empty($formasPagamento)) ? 'disabled' : '' ?> class="rounded-lg bg-pink-600 px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:bg-slate-300">Registrar pagamento</button>
+            </form>
+        <?php endif; ?>
     </div>
 </section>

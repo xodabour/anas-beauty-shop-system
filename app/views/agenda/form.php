@@ -4,8 +4,12 @@ $agendamento = $agendamento ?? null;
 $clientes = $clientes ?? [];
 $profissionais = $profissionais ?? [];
 $procedimentos = $procedimentos ?? [];
+$procedimentosPorProfissional = $procedimentosPorProfissional ?? [];
 $mode = $mode ?? 'create';
 $dataSelecionada = $dataSelecionada ?? date('Y-m-d');
+$statusOptions = $statusOptions ?? [];
+$statusPadraoId = (int)($statusPadraoId ?? 0);
+$statusSelecionado = (int)($agendamento['status_id'] ?? $statusPadraoId);
 ?>
 <section class="space-y-4">
     <div class="rounded-3xl bg-slate-900 p-4 text-white">
@@ -54,6 +58,19 @@ $dataSelecionada = $dataSelecionada ?? date('Y-m-d');
             </select>
         </div>
 
+        <div>
+            <label class="mb-1 block text-sm font-medium text-slate-700">Status</label>
+            <select name="status_id" class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-200">
+                <?php if (empty($statusOptions)): ?>
+                    <option value="">Status nao configurado</option>
+                <?php else: ?>
+                    <?php foreach ($statusOptions as $statusId => $statusLabel): ?>
+                        <option value="<?= (int)$statusId ?>" <?= ($statusSelecionado === (int)$statusId) ? 'selected' : '' ?>><?= htmlspecialchars($statusLabel, ENT_QUOTES, 'UTF-8') ?></option>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </select>
+        </div>
+
         <div class="grid gap-4 sm:grid-cols-2">
             <div>
                 <label class="mb-1 block text-sm font-medium text-slate-700">Data</label>
@@ -90,26 +107,68 @@ $dataSelecionada = $dataSelecionada ?? date('Y-m-d');
 
 <script>
 const select = document.getElementById('procedimento_id');
+const profissionalSelect = document.querySelector('select[name="profissional_id"]');
 const duracaoInput = document.getElementById('duracao');
 const valorInput = document.getElementById('valor');
+const procedimentosPorProfissional = <?= json_encode($procedimentosPorProfissional, JSON_UNESCAPED_SLASHES) ?: '{}' ?>;
 
-if (select) {
-    select.addEventListener('change', function () {
-        const option = this.options[this.selectedIndex];
-        if (!option) {
+function atualizarCamposProcedimento(option) {
+    const duracao = option ? option.getAttribute('data-duracao') || '' : '';
+    const valor = option ? option.getAttribute('data-valor') || '' : '';
+
+    if (duracaoInput) {
+        duracaoInput.value = duracao;
+    }
+
+    if (valorInput) {
+        valorInput.value = valor;
+    }
+}
+
+function procedimentoPermitido(profissionalId, procedimentoId) {
+    if (!profissionalId || !procedimentoId) {
+        return true;
+    }
+
+    const permitidos = procedimentosPorProfissional[profissionalId] || [];
+    return permitidos.map(String).includes(String(procedimentoId));
+}
+
+function filtrarProcedimentosPorProfissional() {
+    if (!select) {
+        return;
+    }
+
+    const profissionalId = profissionalSelect ? profissionalSelect.value : '';
+    const procedimentoAtual = select.value;
+
+    Array.from(select.options).forEach(function (option) {
+        if (!option.value) {
+            option.hidden = false;
+            option.disabled = false;
             return;
         }
 
-        const duracao = option.getAttribute('data-duracao') || '';
-        const valor = option.getAttribute('data-valor') || '';
+        const permitido = procedimentoPermitido(profissionalId, option.value);
+        option.hidden = !permitido;
+        option.disabled = !permitido;
+    });
 
-        if (duracaoInput) {
-            duracaoInput.value = duracao;
-        }
+    if (procedimentoAtual && !procedimentoPermitido(profissionalId, procedimentoAtual)) {
+        select.value = '';
+        atualizarCamposProcedimento(null);
+    }
+}
 
-        if (valorInput) {
-            valorInput.value = valor;
-        }
+if (select) {
+    select.addEventListener('change', function () {
+        atualizarCamposProcedimento(this.options[this.selectedIndex] || null);
     });
 }
+
+if (profissionalSelect) {
+    profissionalSelect.addEventListener('change', filtrarProcedimentosPorProfissional);
+}
+
+filtrarProcedimentosPorProfissional();
 </script>

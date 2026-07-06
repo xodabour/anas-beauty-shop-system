@@ -6,18 +6,34 @@ $agendamentos = $agendamentos ?? [];
 $canManage = $canManage ?? false;
 $horarioDia = $horarioDia ?? [];
 $feriado = $feriado ?? null;
+$bloqueioDia = $bloqueioDia ?? null;
+$statusOptions = $statusOptions ?? [];
+$statusIds = $statusIds ?? [];
 $dia = new DateTimeImmutable($dataSelecionada);
 $diaLabel = $dia->format('d/m/Y');
 $diaTexto = $dia->format('l');
 
-$statusLabels = [
-    1 => ['label' => 'Agendado', 'class' => 'bg-slate-100 text-slate-700'],
-    2 => ['label' => 'Confirmado', 'class' => 'bg-sky-100 text-sky-700'],
-    3 => ['label' => 'Em atendimento', 'class' => 'bg-amber-100 text-amber-700'],
-    4 => ['label' => 'Concluído', 'class' => 'bg-emerald-100 text-emerald-700'],
-    5 => ['label' => 'Cancelado', 'class' => 'bg-rose-100 text-rose-700'],
-    6 => ['label' => 'Faltou', 'class' => 'bg-violet-100 text-violet-700'],
+$statusClasses = [
+    'agendado' => 'bg-slate-100 text-slate-700',
+    'confirmado' => 'bg-sky-100 text-sky-700',
+    'em_atendimento' => 'bg-amber-100 text-amber-700',
+    'concluido' => 'bg-emerald-100 text-emerald-700',
+    'cancelado' => 'bg-rose-100 text-rose-700',
+    'faltou' => 'bg-violet-100 text-violet-700',
 ];
+$statusLabels = [];
+foreach ($statusOptions as $statusId => $statusLabel) {
+    $statusLabels[(int)$statusId] = [
+        'label' => $statusLabel,
+        'class' => 'bg-slate-100 text-slate-700',
+    ];
+}
+foreach ($statusClasses as $statusKey => $statusClass) {
+    $statusId = $statusIds[$statusKey] ?? null;
+    if ($statusId !== null && isset($statusLabels[(int)$statusId])) {
+        $statusLabels[(int)$statusId]['class'] = $statusClass;
+    }
+}
 
 $slots = [];
 if (!empty($horarioDia['aberto']) && !empty($horarioDia['hora_inicio']) && !empty($horarioDia['hora_fim'])) {
@@ -49,12 +65,14 @@ foreach ($agendamentos as $agendamento) {
 $horariosLivres = count($slots) - count($ocupados);
 $valorPrevisto = 0;
 $valorConcluido = 0;
+$statusCanceladoId = $statusIds['cancelado'] ?? null;
+$statusConcluidoId = $statusIds['concluido'] ?? null;
 foreach ($agendamentos as $agendamento) {
     $valor = (float)($agendamento['valor'] ?? 0);
-    if ((int)($agendamento['status_id'] ?? 0) !== 5) {
+    if ($statusCanceladoId === null || (int)($agendamento['status_id'] ?? 0) !== (int)$statusCanceladoId) {
         $valorPrevisto += $valor;
     }
-    if ((int)($agendamento['status_id'] ?? 0) === 4) {
+    if ($statusConcluidoId !== null && (int)($agendamento['status_id'] ?? 0) === (int)$statusConcluidoId) {
         $valorConcluido += $valor;
     }
 }
@@ -98,7 +116,11 @@ $todayDate = (new DateTimeImmutable('today'))->format('Y-m-d');
                 <?= count($agendamentos) ?> atendimentos
             </div>
         </div>
-        <?php if ($feriado): ?>
+        <?php if ($bloqueioDia): ?>
+            <div class="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                Bloqueio: <?= htmlspecialchars($bloqueioDia['descricao'] ?? '', ENT_QUOTES, 'UTF-8') ?>
+            </div>
+        <?php elseif ($feriado): ?>
             <div class="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
                 Feriado: <?= htmlspecialchars($feriado['descricao'] ?? '', ENT_QUOTES, 'UTF-8') ?>
             </div>
@@ -197,7 +219,13 @@ $todayDate = (new DateTimeImmutable('today'))->format('Y-m-d');
 
     <div class="space-y-3">
         <?php foreach ($agendamentos as $agendamento): ?>
-            <?php $status = $statusLabels[(int)($agendamento['status_id'] ?? 1)] ?? $statusLabels[1]; ?>
+            <?php
+            $statusIdAtual = (int)($agendamento['status_id'] ?? 0);
+            $status = $statusLabels[$statusIdAtual] ?? [
+                'label' => $agendamento['status_nome'] ?? 'Status',
+                'class' => 'bg-slate-100 text-slate-700',
+            ];
+            ?>
             <div class="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm" style="border-left: 5px solid <?= htmlspecialchars($agendamento['cor_agenda'] ?? '#ec4899', ENT_QUOTES, 'UTF-8') ?>;">
                 <div class="flex items-start justify-between gap-2">
                     <div>
@@ -242,3 +270,4 @@ $todayDate = (new DateTimeImmutable('today'))->format('Y-m-d');
 <?php if ($canManage): ?>
     <a href="agenda.php?action=new&data=<?= urlencode($dataSelecionada) ?>" class="fixed bottom-24 right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-pink-600 text-3xl font-semibold text-white shadow-2xl">+</a>
 <?php endif; ?>
+

@@ -10,6 +10,7 @@ require_once __DIR__ . '/../app/Models/Procedimento.php';
 require_once __DIR__ . '/../app/Models/Agendamento.php';
 require_once __DIR__ . '/../app/Services/AuthService.php';
 require_once __DIR__ . '/../app/Services/LogService.php';
+require_once __DIR__ . '/../app/Services/PagamentoService.php';
 
 requireLogin();
 
@@ -24,6 +25,17 @@ $canManage = $authService->possuiRole('Administrador');
 $profissionalModel = new Profissional($pdo);
 $procedimentoModel = new Procedimento($pdo);
 $agendamentoModel = new Agendamento($pdo);
+$pagamentoService = new PagamentoService($pdo);
+$statusOptions = $agendamentoModel->statusOptions();
+$statusPadraoId = $agendamentoModel->statusIdPadrao() ?? $agendamentoModel->primeiroStatusId();
+$statusIdsAgenda = $agendamentoModel->statusIdsPorNomes([
+    'agendado' => ['Agendado'],
+    'confirmado' => ['Confirmado'],
+    'em_atendimento' => ['Em atendimento'],
+    'concluido' => ['Concluido', 'Concluído'],
+    'cancelado' => ['Cancelado'],
+    'faltou' => ['Faltou'],
+]);
 
 $action = $_GET['action'] ?? 'index';
 $id = (int)($_GET['id'] ?? 0);
@@ -33,13 +45,62 @@ $profissionalScope = null;
 $usarEscopoProfissional = false;
 if (!$authService->possuiPermissao('agenda') && $authService->possuiPermissao('minha_agenda')) {
     $usarEscopoProfissional = true;
-    $profissionalScope = $profissionalModel->findByEmail($usuarioAtual['email'] ?? '');
+    $profissionalScope = $profissionalModel->resolverPorUsuario($usuarioAtual ?? []);
+}
+
+function montarProcedimentosPorProfissional(array $profissionais, array $procedimentos, Profissional $profissionalModel): array
+{
+    $mapa = [];
+
+    foreach ($profissionais as $profissional) {
+        $profissionalId = (int)($profissional['id'] ?? 0);
+        if ($profissionalId <= 0) {
+            continue;
+        }
+
+        $mapa[$profissionalId] = [];
+
+        foreach ($procedimentos as $procedimento) {
+            $procedimentoId = (int)($procedimento['id'] ?? 0);
+            if ($procedimentoId > 0 && $profissionalModel->executaProcedimento($profissionalId, $procedimentoId)) {
+                $mapa[$profissionalId][] = $procedimentoId;
+            }
+        }
+    }
+
+    return $mapa;
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verifyCsrfToken($_POST['csrf_token'] ?? null)) {
         setFlash('error', 'Sessao expirada. Tente novamente.');
         header('Location: agenda.php?data=' . urlencode($dataSelecionada));
+        exit;
+    }
+
+    if (($_POST['acao'] ?? '') === 'registrar_pagamento') {
+        $agendamentoId = (int)($_POST['agendamento_id'] ?? 0);
+        $agendamentoAtual = $agendamentoModel->find($agendamentoId);
+        $redirectData = $agendamentoAtual['data'] ?? $dataSelecionada;
+
+        if ($canManage) {
+            try {
+                $pagamentoId = $pagamentoService->registrar([
+                    'agendamento_id' => $agendamentoId,
+                    'forma_pagamento_id' => (int)($_POST['forma_pagamento_id'] ?? 0),
+                    'valor' => trim($_POST['valor'] ?? ''),
+                    'observacoes' => trim($_POST['observacoes'] ?? ''),
+                ]);
+                $logService->registrar($_SESSION['user_data'] ?? null, 'Pagamentos', 'Cadastro', 'pagamentos', $pagamentoId, 'Pagamento registrado manualmente');
+                setFlash('success', 'Pagamento registrado com sucesso.');
+            } catch (Throwable $e) {
+                setFlash('error', $e->getMessage());
+            }
+        } else {
+            setFlash('error', 'Voce nao tem permissao para registrar pagamento.');
+        }
+
+        header('Location: agenda.php?action=show&id=' . $agendamentoId . '&data=' . urlencode($redirectData));
         exit;
     }
 
@@ -64,24 +125,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (($_POST['acao'] ?? '') === 'complete') {
         $completeId = (int)($_POST['complete'] ?? 0);
         if ($canManage) {
-            $agendamentoAtual = $agendamentoModel->find($completeId);
+            try {
+                $agendamentoAtual = $agendamentoModel->find($completeId);
 
-            if ($agendamentoAtual) {
-                $agendamentoModel->update($completeId, [
-                    'cliente_id' => (int)$agendamentoAtual['cliente_id'],
-                    'profissional_id' => (int)$agendamentoAtual['profissional_id'],
-                    'procedimento_id' => (int)$agendamentoAtual['procedimento_id'],
-                    'status_id' => 4,
-                    'data' => $agendamentoAtual['data'],
-                    'hora_inicio' => $agendamentoAtual['hora_inicio'],
-                    'hora_fim' => $agendamentoAtual['hora_fim'],
-                    'valor' => (float)$agendamentoAtual['valor'],
-                    'observacoes' => $agendamentoAtual['observacoes'],
-                ]);
-                $logService->registrar($_SESSION['user_data'] ?? null, 'Agenda', 'Status alterado', 'agendamentos', $completeId, 'Agendamento concluido');
-                setFlash('success', 'Agendamento concluido.');
-            } else {
-                setFlash('error', 'Agendamento nao encontrado.');
+                if ($agendamentoAtual) {
+                    $statusConcluido = $agendamentoModel->statusIdPorNomes(['Concluido', 'Concluído']);
+                    if ($statusConcluido === null) {
+                        throw new RuntimeException('Status Concluido nao encontrado.');
+                    }
+
+                    $agendamentoModel->update($completeId, [
+                        'cliente_id' => (int)$agendamentoAtual['cliente_id'],
+                        'profissional_id' => (int)$agendamentoAtual['profissional_id'],
+                        'procedimento_id' => (int)$agendamentoAtual['procedimento_id'],
+                        'status_id' => $statusConcluido,
+                        'data' => $agendamentoAtual['data'],
+                        'hora_inicio' => $agendamentoAtual['hora_inicio'],
+                        'hora_fim' => $agendamentoAtual['hora_fim'],
+                        'valor' => (float)$agendamentoAtual['valor'],
+                        'observacoes' => $agendamentoAtual['observacoes'],
+                    ]);
+                    $logService->registrar($_SESSION['user_data'] ?? null, 'Agenda', 'Status alterado', 'agendamentos', $completeId, 'Agendamento concluido');
+                    setFlash('success', 'Agendamento concluido.');
+                } else {
+                    setFlash('error', 'Agendamento nao encontrado.');
+                }
+            } catch (Throwable $e) {
+                setFlash('error', $e->getMessage());
             }
         } else {
             setFlash('error', 'Voce nao tem permissao para alterar a agenda.');
@@ -104,6 +174,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $data = trim($_POST['data'] ?? '');
     $horaInicio = trim($_POST['hora_inicio'] ?? '');
     $duracao = (int)($_POST['duracao'] ?? 0);
+    $statusId = isset($_POST['status_id']) ? (int)$_POST['status_id'] : null;
     $valor = trim($_POST['valor'] ?? '');
     $observacoes = trim($_POST['observacoes'] ?? '');
 
@@ -117,6 +188,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'valor' => $valor,
         'observacoes' => $observacoes,
     ];
+    if ($statusId !== null && $statusId > 0) {
+        $dados['status_id'] = $statusId;
+    }
 
     try {
         if ($id > 0) {
@@ -160,7 +234,8 @@ if ($action === 'new') {
     $clientes = $clienteModel->search('');
     $profissionais = $profissionalModel->all();
     $procedimentos = $procedimentoModel->all();
-    renderView('agenda/form', ['agendamento' => null, 'clientes' => $clientes, 'profissionais' => $profissionais, 'procedimentos' => $procedimentos, 'dataSelecionada' => $dataSelecionada, 'mode' => 'create']);
+    $procedimentosPorProfissional = montarProcedimentosPorProfissional($profissionais, $procedimentos, $profissionalModel);
+    renderView('agenda/form', ['agendamento' => null, 'clientes' => $clientes, 'profissionais' => $profissionais, 'procedimentos' => $procedimentos, 'procedimentosPorProfissional' => $procedimentosPorProfissional, 'dataSelecionada' => $dataSelecionada, 'mode' => 'create', 'statusOptions' => $statusOptions, 'statusPadraoId' => $statusPadraoId]);
     exit;
 }
 
@@ -196,7 +271,8 @@ if ($action === 'edit' && $id > 0) {
     $clientes = $clienteModel->search('');
     $profissionais = $profissionalModel->all();
     $procedimentos = $procedimentoModel->all();
-    renderView('agenda/form', ['agendamento' => $agendamento, 'clientes' => $clientes, 'profissionais' => $profissionais, 'procedimentos' => $procedimentos, 'dataSelecionada' => $dataSelecionada, 'mode' => 'edit']);
+    $procedimentosPorProfissional = montarProcedimentosPorProfissional($profissionais, $procedimentos, $profissionalModel);
+    renderView('agenda/form', ['agendamento' => $agendamento, 'clientes' => $clientes, 'profissionais' => $profissionais, 'procedimentos' => $procedimentos, 'procedimentosPorProfissional' => $procedimentosPorProfissional, 'dataSelecionada' => $dataSelecionada, 'mode' => 'edit', 'statusOptions' => $statusOptions, 'statusPadraoId' => $statusPadraoId]);
     exit;
 }
 
@@ -214,7 +290,20 @@ if ($action === 'show' && $id > 0) {
         exit;
     }
 
-    renderView('agenda/show', ['agendamento' => $agendamento, 'canManage' => $canManage, 'dataSelecionada' => $dataSelecionada]);
+    $pagamentos = $pagamentoService->listarPagamentosPorAgendamento((int)$agendamento['id']);
+    $totalRecebido = $pagamentoService->totalRecebidoPorAgendamento((int)$agendamento['id']);
+    $saldoPendente = max(0.0, round((float)($agendamento['valor'] ?? 0) - $totalRecebido, 2));
+    $formasPagamento = $pagamentoService->listarFormasAtivas();
+
+    renderView('agenda/show', [
+        'agendamento' => $agendamento,
+        'canManage' => $canManage,
+        'dataSelecionada' => $dataSelecionada,
+        'pagamentos' => $pagamentos,
+        'totalRecebido' => $totalRecebido,
+        'saldoPendente' => $saldoPendente,
+        'formasPagamento' => $formasPagamento,
+    ]);
     exit;
 }
 
@@ -229,4 +318,7 @@ renderView('agenda/index', [
     'canManage' => $canManage,
     'horarioDia' => $configuracaoService->horarioPorData($dataSelecionada),
     'feriado' => $configuracaoService->verificarFeriado($dataSelecionada),
+    'bloqueioDia' => $configuracaoService->verificarBloqueio($dataSelecionada, '00:00:00', '23:59:59'),
+    'statusOptions' => $statusOptions,
+    'statusIds' => $statusIdsAgenda,
 ]);

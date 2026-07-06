@@ -79,13 +79,14 @@ class AgendaService
 
         $duracao = (int)($dados['duracao'] ?? $procedimento['duracao_minutos']);
         $this->validarEntidades($dados);
+        $this->validarProfissionalProcedimento((int)($dados['profissional_id'] ?? 0), (int)($dados['procedimento_id'] ?? 0));
         $this->verificarDisponibilidade((int)($dados['profissional_id'] ?? 0), $dados['data'], $dados['hora_inicio'], $duracao);
 
         return $this->agendamentoModel->create([
             'cliente_id' => (int)($dados['cliente_id'] ?? 0),
             'profissional_id' => (int)($dados['profissional_id'] ?? 0),
             'procedimento_id' => (int)($dados['procedimento_id'] ?? 0),
-            'status_id' => (int)($dados['status_id'] ?? 1),
+            'status_id' => (int)($dados['status_id'] ?? $this->agendamentoModel->statusIdPadraoOuPrimeiro()),
             'data' => $dados['data'],
             'hora_inicio' => $dados['hora_inicio'],
             'hora_fim' => $this->calcularHoraFim($dados['hora_inicio'], $duracao),
@@ -119,6 +120,7 @@ class AgendaService
 
         $duracao = (int)($dados['duracao'] ?? $procedimento['duracao_minutos']);
         $this->validarEntidades($dadosCompletos);
+        $this->validarProfissionalProcedimento((int)$dadosCompletos['profissional_id'], (int)$dadosCompletos['procedimento_id']);
         $this->verificarDisponibilidade((int)$dadosCompletos['profissional_id'], $dadosCompletos['data'], $dadosCompletos['hora_inicio'], $duracao, $id);
 
         $dadosCompletos['hora_fim'] = $this->calcularHoraFim($dadosCompletos['hora_inicio'], $duracao);
@@ -165,7 +167,9 @@ class AgendaService
             throw new DataPassadaException('Nao e possivel agendar em horario passado.');
         }
 
-        $expediente = $this->configuracaoService->verificarExpediente($data, $horaInicio, $duracao);
+        $this->validarAntecedencia($data, $horaInicio);
+
+        $expediente = $this->configuracaoService->verificarExpediente($data, $horaInicio, $duracao, $profissionalId);
         if (empty($expediente['ok'])) {
             throw new ExpedienteInvalidoException($expediente['motivo'] ?? 'Horario indisponivel.');
         }
@@ -189,6 +193,13 @@ class AgendaService
         }
     }
 
+    private function validarProfissionalProcedimento(int $profissionalId, int $procedimentoId): void
+    {
+        if (!$this->profissionalModel->executaProcedimento($profissionalId, $procedimentoId)) {
+            throw new AgendamentoInvalidoException('O profissional selecionado nao esta habilitado para realizar este procedimento.');
+        }
+    }
+
     private function horaEmPassado(string $hora): bool
     {
         $agora = new DateTime('now');
@@ -199,5 +210,26 @@ class AgendaService
         }
 
         return $horaAgendamento < $horaAtual;
+    }
+
+    private function validarAntecedencia(string $data, string $horaInicio): void
+    {
+        $regras = $this->configuracaoService->regrasAgenda();
+        $inicio = DateTime::createFromFormat('Y-m-d H:i', $data . ' ' . substr($horaInicio, 0, 5));
+        if (!$inicio) {
+            throw new AgendamentoInvalidoException('Data ou hora invalida.');
+        }
+
+        $agora = new DateTime('now');
+        $minimo = (clone $agora)->modify('+' . (int)$regras['antecedencia_minima_horas'] . ' hours');
+        $maximo = (clone $agora)->modify('+' . (int)$regras['antecedencia_maxima_dias'] . ' days');
+
+        if ($inicio < $minimo) {
+            throw new DataPassadaException('Este horario nao respeita a antecedencia minima para agendamento.');
+        }
+
+        if ($inicio > $maximo) {
+            throw new AgendamentoInvalidoException('Este horario ultrapassa a antecedencia maxima permitida.');
+        }
     }
 }

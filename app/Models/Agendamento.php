@@ -45,7 +45,7 @@ class Agendamento extends BaseModel
                 'cliente_id' => (int)($dados['cliente_id'] ?? 0),
                 'profissional_id' => (int)($dados['profissional_id'] ?? 0),
                 'procedimento_id' => (int)($dados['procedimento_id'] ?? 0),
-                'status_id' => (int)($dados['status_id'] ?? 1),
+                'status_id' => (int)($dados['status_id'] ?? $this->statusIdPadraoOuPrimeiro()),
                 'data' => $dados['data'],
                 'hora_inicio' => $dados['hora_inicio'],
                 'hora_fim' => $dados['hora_fim'],
@@ -66,7 +66,7 @@ class Agendamento extends BaseModel
                 'cliente_id' => (int)($dados['cliente_id'] ?? 0),
                 'profissional_id' => (int)($dados['profissional_id'] ?? 0),
                 'procedimento_id' => (int)($dados['procedimento_id'] ?? 0),
-                'status_id' => (int)($dados['status_id'] ?? 1),
+                'status_id' => (int)($dados['status_id'] ?? $this->statusIdPadraoOuPrimeiro()),
                 'data' => $dados['data'],
                 'hora_inicio' => $dados['hora_inicio'],
                 'hora_fim' => $dados['hora_fim'],
@@ -76,9 +76,83 @@ class Agendamento extends BaseModel
         );
     }
 
+    public function statusIdPorNome(string $nome): ?int
+    {
+        $status = $this->fetchOne('SELECT id FROM status_agendamento WHERE nome = :nome LIMIT 1', ['nome' => $nome]);
+
+        return $status ? (int)$status['id'] : null;
+    }
+
+    public function statusIdPorNomes(array $nomes): ?int
+    {
+        foreach ($nomes as $nome) {
+            $statusId = $this->statusIdPorNome((string)$nome);
+            if ($statusId !== null) {
+                return $statusId;
+            }
+        }
+
+        return null;
+    }
+
+    public function listarStatus(): array
+    {
+        return $this->fetchAll('SELECT id, nome FROM status_agendamento ORDER BY id ASC');
+    }
+
+    public function statusOptions(): array
+    {
+        $options = [];
+        foreach ($this->listarStatus() as $status) {
+            $options[(int)$status['id']] = (string)$status['nome'];
+        }
+
+        return $options;
+    }
+
+    public function statusIdPadrao(): ?int
+    {
+        return $this->statusIdPorNomes(['Agendado']);
+    }
+
+    public function primeiroStatusId(): ?int
+    {
+        $status = $this->fetchOne('SELECT id FROM status_agendamento ORDER BY id ASC LIMIT 1');
+
+        return $status ? (int)$status['id'] : null;
+    }
+
+    public function statusIdPadraoOuPrimeiro(): int
+    {
+        $statusId = $this->statusIdPadrao() ?? $this->primeiroStatusId();
+        if ($statusId === null) {
+            throw new RuntimeException('Nenhum status de agendamento cadastrado.');
+        }
+
+        return $statusId;
+    }
+
+    public function statusIdsPorNomes(array $mapa): array
+    {
+        $ids = [];
+        foreach ($mapa as $chave => $nomes) {
+            $ids[$chave] = $this->statusIdPorNomes((array)$nomes);
+        }
+
+        return $ids;
+    }
+
     public function cancel(int $id): void
     {
-        $this->execute('UPDATE agendamentos SET status_id = 5, atualizado_em = CURRENT_TIMESTAMP WHERE id = :id', ['id' => $id]);
+        $statusCancelado = $this->statusIdPorNomes(['Cancelado']);
+        if ($statusCancelado === null) {
+            throw new RuntimeException('Status Cancelado nao encontrado.');
+        }
+
+        $this->execute('UPDATE agendamentos SET status_id = :status_id, atualizado_em = CURRENT_TIMESTAMP WHERE id = :id', [
+            'id' => $id,
+            'status_id' => $statusCancelado,
+        ]);
     }
 
     public function listarHoje(): array
