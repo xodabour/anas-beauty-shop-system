@@ -134,7 +134,7 @@ class AuthService
             }
         }
 
-        return 'Administrador';
+        return 'SemPermissao';
     }
 
     private function permissoesPorCargo(?string $cargo): array
@@ -142,7 +142,8 @@ class AuthService
         return match ($cargo) {
             'Recepcionista' => ['dashboard', 'agenda', 'clientes', 'procedimentos', 'profissionais', 'configuracoes', 'minha_agenda', 'meus_clientes'],
             'Profissional' => ['dashboard', 'minha_agenda', 'meus_clientes'],
-            default => ['dashboard', 'agenda', 'clientes', 'procedimentos', 'profissionais', 'configuracoes', 'minha_agenda', 'meus_clientes'],
+            'Administrador' => ['dashboard', 'agenda', 'clientes', 'procedimentos', 'profissionais', 'configuracoes', 'minha_agenda', 'meus_clientes'],
+            default => [],
         };
     }
 }
