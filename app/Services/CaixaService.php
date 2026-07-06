@@ -27,7 +27,7 @@ class CaixaService
             throw new RuntimeException('Ja existe caixa para esta data.');
         }
 
-        $saldoInicial = $this->normalizarValor($dados['saldo_inicial'] ?? 0);
+        $saldoInicial = $this->normalizarValor($dados['saldo_inicial'] ?? 0, 'O saldo inicial deve ser um numero valido.');
         if ($saldoInicial < 0) {
             throw new RuntimeException('O saldo inicial nao pode ser negativo.');
         }
@@ -44,7 +44,7 @@ class CaixaService
     {
         $caixaId = (int)($dados['caixa_id'] ?? 0);
         $tipo = (string)($dados['tipo'] ?? '');
-        $valor = $this->normalizarValor($dados['valor'] ?? 0);
+        $valor = $this->normalizarValor($dados['valor'] ?? 0, 'O valor da movimentacao deve ser um numero valido.');
 
         if (!in_array($tipo, ['reforco', 'sangria'], true)) {
             throw new RuntimeException('Tipo de movimentacao invalido.');
@@ -76,7 +76,7 @@ class CaixaService
             throw new RuntimeException('Caixa aberto nao encontrado.');
         }
 
-        $saldoFinal = $this->normalizarValor($dados['saldo_final'] ?? 0);
+        $saldoFinal = $this->normalizarValor($dados['saldo_final'] ?? 0, 'O saldo final deve ser um numero valido.');
         if ($saldoFinal < 0) {
             throw new RuntimeException('O saldo final nao pode ser negativo.');
         }
@@ -150,7 +150,7 @@ class CaixaService
         }
     }
 
-    private function normalizarValor($valor): float
+    private function normalizarValor($valor, string $mensagemInvalido): float
     {
         if (is_string($valor)) {
             $valor = trim($valor);
@@ -158,6 +158,10 @@ class CaixaService
                 $valor = str_replace('.', '', $valor);
                 $valor = str_replace(',', '.', $valor);
             }
+        }
+
+        if (!is_numeric($valor)) {
+            throw new RuntimeException($mensagemInvalido);
         }
 
         return round((float)$valor, 2);

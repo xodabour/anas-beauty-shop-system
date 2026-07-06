@@ -82,6 +82,8 @@ class AgendaService
         $this->validarProfissionalProcedimento((int)($dados['profissional_id'] ?? 0), (int)($dados['procedimento_id'] ?? 0));
         $this->verificarDisponibilidade((int)($dados['profissional_id'] ?? 0), $dados['data'], $dados['hora_inicio'], $duracao);
 
+        $valor = $this->normalizarValorAgendamento($dados['valor'] ?? '', (float)$procedimento['valor']);
+
         return $this->agendamentoModel->create([
             'cliente_id' => (int)($dados['cliente_id'] ?? 0),
             'profissional_id' => (int)($dados['profissional_id'] ?? 0),
@@ -90,7 +92,7 @@ class AgendaService
             'data' => $dados['data'],
             'hora_inicio' => $dados['hora_inicio'],
             'hora_fim' => $this->calcularHoraFim($dados['hora_inicio'], $duracao),
-            'valor' => (float)($dados['valor'] ?? $procedimento['valor']),
+            'valor' => $valor,
             'observacoes' => $dados['observacoes'] ?? '',
         ]);
     }
@@ -107,6 +109,8 @@ class AgendaService
             throw new EntidadeInativaException('Procedimento invalido ou inativo.');
         }
 
+        $valor = $this->normalizarValorAgendamento($dados['valor'] ?? '', (float)$procedimento['valor']);
+
         $dadosCompletos = [
             'cliente_id' => (int)($dados['cliente_id'] ?? $agendamento['cliente_id']),
             'profissional_id' => (int)($dados['profissional_id'] ?? $agendamento['profissional_id']),
@@ -114,7 +118,7 @@ class AgendaService
             'status_id' => (int)($dados['status_id'] ?? $agendamento['status_id']),
             'data' => $dados['data'] ?? $agendamento['data'],
             'hora_inicio' => $dados['hora_inicio'] ?? $agendamento['hora_inicio'],
-            'valor' => (float)($dados['valor'] ?? $procedimento['valor']),
+            'valor' => $valor,
             'observacoes' => $dados['observacoes'] ?? $agendamento['observacoes'],
         ];
 
@@ -155,7 +159,7 @@ class AgendaService
 
         $dataAtual = new DateTime('today');
         $dataAgendamento = DateTime::createFromFormat('Y-m-d', $data);
-        if (!$dataAgendamento) {
+        if (!$dataAgendamento || $dataAgendamento->format('Y-m-d') !== $data) {
             throw new AgendamentoInvalidoException('Data invalida.');
         }
 
@@ -231,5 +235,31 @@ class AgendaService
         if ($inicio > $maximo) {
             throw new AgendamentoInvalidoException('Este horario ultrapassa a antecedencia maxima permitida.');
         }
+    }
+
+    private function normalizarValorAgendamento($valor, float $valorPadrao): float
+    {
+        if (is_string($valor)) {
+            $valor = trim($valor);
+            if ($valor === '') {
+                return $valorPadrao;
+            }
+
+            if (str_contains($valor, ',')) {
+                $valor = str_replace('.', '', $valor);
+                $valor = str_replace(',', '.', $valor);
+            }
+        }
+
+        if (!is_numeric($valor)) {
+            throw new AgendamentoInvalidoException('O valor deve ser um numero valido.');
+        }
+
+        $valorNumerico = round((float)$valor, 2);
+        if ($valorNumerico < 0) {
+            throw new AgendamentoInvalidoException('O valor nao pode ser negativo.');
+        }
+
+        return $valorNumerico;
     }
 }
