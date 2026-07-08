@@ -3,6 +3,7 @@ $flashSuccess = getFlash('success');
 $flashError = getFlash('error');
 $dataSelecionada = $dataSelecionada ?? date('Y-m-d');
 $agendamentos = $agendamentos ?? [];
+$totalAtendimentos = (int)($totalAtendimentos ?? count(array_unique(array_map(static fn($item) => (int)($item['id'] ?? $item['agendamento_id'] ?? 0), $agendamentos))));
 $canManage = $canManage ?? false;
 $horarioDia = $horarioDia ?? [];
 $feriado = $feriado ?? null;
@@ -24,10 +25,7 @@ $statusClasses = [
 ];
 $statusLabels = [];
 foreach ($statusOptions as $statusId => $statusLabel) {
-    $statusLabels[(int)$statusId] = [
-        'label' => $statusLabel,
-        'class' => 'bg-slate-100 text-slate-700',
-    ];
+    $statusLabels[(int)$statusId] = ['label' => $statusLabel, 'class' => 'bg-slate-100 text-slate-700'];
 }
 foreach ($statusClasses as $statusKey => $statusClass) {
     $statusId = $statusIds[$statusKey] ?? null;
@@ -58,7 +56,7 @@ foreach ($agendamentos as $agendamento) {
     foreach ($slots as $slot) {
         $slotTime = strtotime($slot);
         if ($slotTime >= $inicio && $slotTime < $fim) {
-            $ocupados[$slot] = $agendamento;
+            $ocupados[$slot][] = $agendamento;
         }
     }
 }
@@ -87,7 +85,7 @@ $todayDate = (new DateTimeImmutable('today'))->format('Y-m-d');
         <div class="flex items-center justify-between gap-3">
             <div>
                 <p class="text-sm font-medium uppercase tracking-wide text-pink-300">Agenda</p>
-                <h1 class="text-xl font-semibold">Agenda diária</h1>
+                <h1 class="text-xl font-semibold">Agenda diaria</h1>
             </div>
             <?php if ($canManage): ?>
                 <a href="agenda.php?action=new&data=<?= urlencode($dataSelecionada) ?>" class="rounded-2xl bg-pink-500 px-4 py-3 text-sm font-semibold text-white shadow-lg">+ Novo</a>
@@ -114,7 +112,7 @@ $todayDate = (new DateTimeImmutable('today'))->format('Y-m-d');
                 <p class="text-lg font-semibold text-slate-800"><?= htmlspecialchars($diaLabel, ENT_QUOTES, 'UTF-8') ?></p>
             </div>
             <div class="rounded-full bg-pink-50 px-3 py-1 text-sm font-medium text-pink-700">
-                <?= count($agendamentos) ?> atendimentos
+                <?= $totalAtendimentos ?> atendimentos / <?= count($agendamentos) ?> servicos
             </div>
         </div>
         <?php if ($bloqueioDia): ?>
@@ -133,7 +131,7 @@ $todayDate = (new DateTimeImmutable('today'))->format('Y-m-d');
 
         <div class="mt-4 grid grid-cols-2 gap-3 text-sm">
             <div class="rounded-2xl bg-slate-50 p-3">
-                <p class="text-slate-500">Horários livres</p>
+                <p class="text-slate-500">Horarios livres</p>
                 <p class="mt-1 text-xl font-semibold text-slate-800"><?= $horariosLivres ?></p>
             </div>
             <div class="rounded-2xl bg-slate-50 p-3">
@@ -141,7 +139,7 @@ $todayDate = (new DateTimeImmutable('today'))->format('Y-m-d');
                 <p class="mt-1 text-xl font-semibold text-slate-800">R$ <?= number_format($valorPrevisto, 2, ',', '.') ?></p>
             </div>
             <div class="rounded-2xl bg-emerald-50 p-3">
-                <p class="text-slate-500">Concluído</p>
+                <p class="text-slate-500">Concluido</p>
                 <p class="mt-1 text-xl font-semibold text-emerald-700">R$ <?= number_format($valorConcluido, 2, ',', '.') ?></p>
             </div>
             <div class="rounded-2xl bg-sky-50 p-3">
@@ -155,7 +153,7 @@ $todayDate = (new DateTimeImmutable('today'))->format('Y-m-d');
         <div class="mb-3 flex items-center justify-between gap-2">
             <a href="agenda.php?data=<?= urlencode($prevDate) ?>" class="flex-1 rounded-2xl border border-slate-300 px-3 py-2 text-center text-sm font-semibold text-slate-700">Ontem</a>
             <a href="agenda.php?data=<?= urlencode($todayDate) ?>" class="flex-1 rounded-2xl bg-slate-800 px-3 py-2 text-center text-sm font-semibold text-white">Hoje</a>
-            <a href="agenda.php?data=<?= urlencode($nextDate) ?>" class="flex-1 rounded-2xl border border-slate-300 px-3 py-2 text-center text-sm font-semibold text-slate-700">Amanhã</a>
+            <a href="agenda.php?data=<?= urlencode($nextDate) ?>" class="flex-1 rounded-2xl border border-slate-300 px-3 py-2 text-center text-sm font-semibold text-slate-700">Amanha</a>
         </div>
 
         <form method="get" class="flex gap-2">
@@ -167,56 +165,46 @@ $todayDate = (new DateTimeImmutable('today'))->format('Y-m-d');
     <div class="rounded-3xl border border-slate-200 bg-white p-3 shadow-sm">
         <div class="mb-3 flex items-center justify-between">
             <h2 class="text-base font-semibold text-slate-800">Linha do tempo</h2>
-            <span class="text-sm text-slate-500">Horários do dia</span>
+            <span class="text-sm text-slate-500">Servicos por horario</span>
         </div>
 
         <div class="space-y-2">
             <?php foreach ($slots as $slot): ?>
-                <?php $ocupado = $ocupados[$slot] ?? null; ?>
-                <?php $financeiroOcupado = $ocupado ? ($financeiroStatus[(int)($ocupado['id'] ?? 0)] ?? null) : null; ?>
-                <div class="rounded-2xl border border-slate-200 p-3 <?= $ocupado ? 'bg-rose-50' : 'bg-slate-50' ?>">
+                <?php $itensSlot = $ocupados[$slot] ?? []; ?>
+                <div class="rounded-2xl border border-slate-200 p-3 <?= !empty($itensSlot) ? 'bg-rose-50' : 'bg-slate-50' ?>">
                     <div class="flex items-center justify-between gap-2">
                         <div class="flex items-center gap-2">
                             <span class="text-sm font-semibold text-slate-700"><?= htmlspecialchars($slot, ENT_QUOTES, 'UTF-8') ?></span>
-                            <span class="rounded-full px-2.5 py-1 text-[11px] font-semibold <?= $ocupado ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700' ?>">
-                                <?= $ocupado ? 'Ocupado' : 'Livre' ?>
+                            <span class="rounded-full px-2.5 py-1 text-[11px] font-semibold <?= !empty($itensSlot) ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700' ?>">
+                                <?= !empty($itensSlot) ? count($itensSlot) . ' servico(s)' : 'Livre' ?>
                             </span>
                         </div>
-                        <?php if ($ocupado): ?>
-                            <span class="rounded-full px-2.5 py-1 text-[11px] font-semibold text-slate-700" style="background-color: <?= htmlspecialchars($ocupado['cor_agenda'] ?? '#f472b6', ENT_QUOTES, 'UTF-8') ?>20; color: <?= htmlspecialchars($ocupado['cor_agenda'] ?? '#db2777', ENT_QUOTES, 'UTF-8') ?>;">
-                                <?= htmlspecialchars($ocupado['procedimento_nome'] ?? 'Atendimento', ENT_QUOTES, 'UTF-8') ?>
-                            </span>
-                        <?php endif; ?>
                     </div>
-                    <?php if ($ocupado): ?>
+                    <?php foreach ($itensSlot as $ocupado): ?>
+                        <?php $financeiroOcupado = $financeiroStatus[(int)($ocupado['id'] ?? $ocupado['agendamento_id'] ?? 0)] ?? null; ?>
                         <div class="mt-2 rounded-2xl border border-white/70 bg-white/80 p-3">
-                            <a href="clientes.php?action=show&id=<?= (int)($ocupado['cliente_id'] ?? 0) ?>" class="text-sm font-semibold text-slate-800 hover:text-pink-600">
-                                <?= htmlspecialchars($ocupado['cliente_nome'] ?? 'Cliente', ENT_QUOTES, 'UTF-8') ?>
-                            </a>
-                            <p class="mt-1 text-sm text-slate-600"><?= htmlspecialchars($ocupado['profissional_nome'] ?? '-', ENT_QUOTES, 'UTF-8') ?> · <?= htmlspecialchars($ocupado['hora_inicio'] ?? '') ?> - <?= htmlspecialchars($ocupado['hora_fim'] ?? '') ?></p>
+                            <div class="flex flex-wrap items-start justify-between gap-2">
+                                <div>
+                                    <a href="clientes.php?action=show&id=<?= (int)($ocupado['cliente_id'] ?? 0) ?>" class="text-sm font-semibold text-slate-800 hover:text-pink-600">
+                                        <?= htmlspecialchars($ocupado['cliente_nome'] ?? 'Cliente', ENT_QUOTES, 'UTF-8') ?>
+                                    </a>
+                                    <p class="mt-1 text-sm text-slate-600"><?= htmlspecialchars($ocupado['profissional_nome'] ?? '-', ENT_QUOTES, 'UTF-8') ?> - <?= htmlspecialchars($ocupado['hora_inicio'] ?? '') ?> ate <?= htmlspecialchars($ocupado['hora_fim'] ?? '') ?></p>
+                                </div>
+                                <span class="rounded-full px-2.5 py-1 text-[11px] font-semibold text-slate-700" style="background-color: <?= htmlspecialchars($ocupado['cor_agenda'] ?? '#f472b6', ENT_QUOTES, 'UTF-8') ?>20; color: <?= htmlspecialchars($ocupado['cor_agenda'] ?? '#db2777', ENT_QUOTES, 'UTF-8') ?>;">
+                                    <?= htmlspecialchars($ocupado['procedimento_nome'] ?? 'Atendimento', ENT_QUOTES, 'UTF-8') ?>
+                                </span>
+                            </div>
                             <div class="mt-2 flex flex-wrap gap-2">
                                 <?php if ($financeiroOcupado): ?>
                                     <span class="rounded-xl px-3 py-2 text-xs font-semibold <?= htmlspecialchars($financeiroOcupado['class'], ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($financeiroOcupado['label'], ENT_QUOTES, 'UTF-8') ?></span>
                                 <?php endif; ?>
-                                <a href="agenda.php?action=show&id=<?= (int)$ocupado['id'] ?>&data=<?= urlencode($dataSelecionada) ?>" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">Detalhes</a>
+                                <a href="agenda.php?action=show&id=<?= (int)($ocupado['id'] ?? $ocupado['agendamento_id']) ?>&data=<?= urlencode($dataSelecionada) ?>" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">Detalhes</a>
                                 <?php if ($canManage): ?>
-                                    <a href="agenda.php?action=edit&id=<?= (int)$ocupado['id'] ?>&data=<?= urlencode($dataSelecionada) ?>" class="rounded-xl bg-slate-800 px-3 py-2 text-xs font-semibold text-white">Editar</a>
-                                    <form method="post" class="inline" onsubmit="return confirm('Confirmar conclusão deste atendimento?');">
-                                        <?= csrfField() ?>
-                                        <input type="hidden" name="acao" value="complete">
-                                        <input type="hidden" name="complete" value="<?= (int)$ocupado['id'] ?>">
-                                        <button type="submit" class="rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white">Concluir</button>
-                                    </form>
-                                    <form method="post" class="inline" onsubmit="return confirm('Deseja cancelar este agendamento?');">
-                                        <?= csrfField() ?>
-                                        <input type="hidden" name="acao" value="cancel">
-                                        <input type="hidden" name="cancel" value="<?= (int)$ocupado['id'] ?>">
-                                        <button type="submit" class="rounded-xl bg-amber-500 px-3 py-2 text-xs font-semibold text-white">Cancelar</button>
-                                    </form>
+                                    <a href="agenda.php?action=edit&id=<?= (int)($ocupado['id'] ?? $ocupado['agendamento_id']) ?>&data=<?= urlencode($dataSelecionada) ?>" class="rounded-xl bg-slate-800 px-3 py-2 text-xs font-semibold text-white">Editar</a>
                                 <?php endif; ?>
                             </div>
                         </div>
-                    <?php endif; ?>
+                    <?php endforeach; ?>
                 </div>
             <?php endforeach; ?>
         </div>
@@ -226,7 +214,8 @@ $todayDate = (new DateTimeImmutable('today'))->format('Y-m-d');
         <?php foreach ($agendamentos as $agendamento): ?>
             <?php
             $statusIdAtual = (int)($agendamento['status_id'] ?? 0);
-            $financeiroAgendamento = $financeiroStatus[(int)($agendamento['id'] ?? 0)] ?? null;
+            $agendamentoId = (int)($agendamento['id'] ?? $agendamento['agendamento_id'] ?? 0);
+            $financeiroAgendamento = $financeiroStatus[$agendamentoId] ?? null;
             $status = $statusLabels[$statusIdAtual] ?? [
                 'label' => $agendamento['status_nome'] ?? 'Status',
                 'class' => 'bg-slate-100 text-slate-700',
@@ -249,26 +238,26 @@ $todayDate = (new DateTimeImmutable('today'))->format('Y-m-d');
                 </div>
 
                 <div class="mt-3 space-y-2 text-sm text-slate-600">
-                    <div><span class="font-semibold text-slate-700">Procedimento:</span> <?= htmlspecialchars($agendamento['procedimento_nome'] ?? 'Não informado', ENT_QUOTES, 'UTF-8') ?></div>
-                    <div><span class="font-semibold text-slate-700">Profissional:</span> <?= htmlspecialchars($agendamento['profissional_nome'] ?? 'Não informado', ENT_QUOTES, 'UTF-8') ?></div>
-                    <div><span class="font-semibold text-slate-700">Duração:</span> <?= (int)($agendamento['duracao_minutos'] ?? 0) ?> min</div>
-                    <div><span class="font-semibold text-slate-700">Valor:</span> R$ <?= number_format((float)($agendamento['valor'] ?? 0), 2, ',', '.') ?></div>
+                    <div><span class="font-semibold text-slate-700">Procedimento:</span> <?= htmlspecialchars($agendamento['procedimento_nome'] ?? 'Nao informado', ENT_QUOTES, 'UTF-8') ?></div>
+                    <div><span class="font-semibold text-slate-700">Profissional:</span> <?= htmlspecialchars($agendamento['profissional_nome'] ?? 'Nao informado', ENT_QUOTES, 'UTF-8') ?></div>
+                    <div><span class="font-semibold text-slate-700">Duracao:</span> <?= (int)($agendamento['duracao_minutos'] ?? 0) ?> min</div>
+                    <div><span class="font-semibold text-slate-700">Valor do servico:</span> R$ <?= number_format((float)($agendamento['valor'] ?? 0), 2, ',', '.') ?></div>
                 </div>
 
                 <div class="mt-4 flex flex-wrap gap-2">
-                    <a href="agenda.php?action=show&id=<?= (int)$agendamento['id'] ?>&data=<?= urlencode($dataSelecionada) ?>" class="flex-1 rounded-2xl border border-slate-300 px-3 py-3 text-center text-sm font-semibold text-slate-700">Ver detalhes</a>
+                    <a href="agenda.php?action=show&id=<?= $agendamentoId ?>&data=<?= urlencode($dataSelecionada) ?>" class="flex-1 rounded-2xl border border-slate-300 px-3 py-3 text-center text-sm font-semibold text-slate-700">Ver detalhes</a>
                     <?php if ($canManage): ?>
-                        <a href="agenda.php?action=edit&id=<?= (int)$agendamento['id'] ?>&data=<?= urlencode($dataSelecionada) ?>" class="flex-1 rounded-2xl bg-slate-800 px-3 py-3 text-center text-sm font-semibold text-white">Editar</a>
-                        <form method="post" class="flex-1" onsubmit="return confirm('Confirmar conclusão deste atendimento?');">
+                        <a href="agenda.php?action=edit&id=<?= $agendamentoId ?>&data=<?= urlencode($dataSelecionada) ?>" class="flex-1 rounded-2xl bg-slate-800 px-3 py-3 text-center text-sm font-semibold text-white">Editar</a>
+                        <form method="post" class="flex-1" onsubmit="return confirm('Confirmar conclusao deste atendimento?');">
                             <?= csrfField() ?>
                             <input type="hidden" name="acao" value="complete">
-                            <input type="hidden" name="complete" value="<?= (int)$agendamento['id'] ?>">
+                            <input type="hidden" name="complete" value="<?= $agendamentoId ?>">
                             <button type="submit" class="w-full rounded-2xl bg-emerald-600 px-3 py-3 text-sm font-semibold text-white">Concluir</button>
                         </form>
                         <form method="post" class="flex-1" onsubmit="return confirm('Deseja cancelar este agendamento?');">
                             <?= csrfField() ?>
                             <input type="hidden" name="acao" value="cancel">
-                            <input type="hidden" name="cancel" value="<?= (int)$agendamento['id'] ?>">
+                            <input type="hidden" name="cancel" value="<?= $agendamentoId ?>">
                             <button type="submit" class="w-full rounded-2xl bg-amber-500 px-3 py-3 text-sm font-semibold text-white">Cancelar</button>
                         </form>
                     <?php endif; ?>
@@ -281,4 +270,3 @@ $todayDate = (new DateTimeImmutable('today'))->format('Y-m-d');
 <?php if ($canManage): ?>
     <a href="agenda.php?action=new&data=<?= urlencode($dataSelecionada) ?>" class="fixed bottom-24 right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-pink-600 text-3xl font-semibold text-white shadow-2xl">+</a>
 <?php endif; ?>
-

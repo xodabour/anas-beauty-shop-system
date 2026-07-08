@@ -60,7 +60,11 @@ class Cliente extends BaseModel
 
     public function searchPorProfissional(string $termo, int $profissionalId): array
     {
-        $sql = 'SELECT DISTINCT c.* FROM clientes c INNER JOIN agendamentos a ON a.cliente_id = c.id WHERE c.ativo = 1 AND a.profissional_id = :profissional_id';
+        $join = $this->temTabelaAgendamentosItens()
+            ? ' INNER JOIN agendamentos a ON a.cliente_id = c.id INNER JOIN agendamentos_itens ai ON ai.agendamento_id = a.id'
+            : ' INNER JOIN agendamentos a ON a.cliente_id = c.id';
+        $campoProfissional = $this->temTabelaAgendamentosItens() ? 'ai.profissional_id' : 'a.profissional_id';
+        $sql = 'SELECT DISTINCT c.* FROM clientes c' . $join . ' WHERE c.ativo = 1 AND ' . $campoProfissional . ' = :profissional_id';
         $params = ['profissional_id' => $profissionalId];
 
         if ($termo !== '') {
@@ -76,7 +80,11 @@ class Cliente extends BaseModel
     {
         $limite = max(1, $limite);
         $offset = max(0, $offset);
-        $whereSql = 'WHERE c.ativo = 1 AND a.profissional_id = :profissional_id';
+        $join = $this->temTabelaAgendamentosItens()
+            ? ' INNER JOIN agendamentos a ON a.cliente_id = c.id INNER JOIN agendamentos_itens ai ON ai.agendamento_id = a.id'
+            : ' INNER JOIN agendamentos a ON a.cliente_id = c.id';
+        $campoProfissional = $this->temTabelaAgendamentosItens() ? 'ai.profissional_id' : 'a.profissional_id';
+        $whereSql = 'WHERE c.ativo = 1 AND ' . $campoProfissional . ' = :profissional_id';
         $params = ['profissional_id' => $profissionalId];
 
         if ($termo !== '') {
@@ -85,12 +93,12 @@ class Cliente extends BaseModel
         }
 
         $total = $this->fetchOne(
-            'SELECT COUNT(DISTINCT c.id) AS total FROM clientes c INNER JOIN agendamentos a ON a.cliente_id = c.id ' . $whereSql,
+            'SELECT COUNT(DISTINCT c.id) AS total FROM clientes c' . $join . ' ' . $whereSql,
             $params
         );
 
         $clientes = $this->fetchAll(
-            'SELECT DISTINCT c.* FROM clientes c INNER JOIN agendamentos a ON a.cliente_id = c.id ' . $whereSql . ' ORDER BY c.nome ASC LIMIT ' . $limite . ' OFFSET ' . $offset,
+            'SELECT DISTINCT c.* FROM clientes c' . $join . ' ' . $whereSql . ' ORDER BY c.nome ASC LIMIT ' . $limite . ' OFFSET ' . $offset,
             $params
         );
 
@@ -102,6 +110,17 @@ class Cliente extends BaseModel
 
     public function pertenceAoProfissional(int $clienteId, int $profissionalId): bool
     {
+        if ($this->temTabelaAgendamentosItens()) {
+            $resultadoItens = $this->fetchOne(
+                'SELECT 1 FROM agendamentos a INNER JOIN agendamentos_itens ai ON ai.agendamento_id = a.id WHERE a.cliente_id = :cliente_id AND ai.profissional_id = :profissional_id LIMIT 1',
+                ['cliente_id' => $clienteId, 'profissional_id' => $profissionalId]
+            );
+
+            if ($resultadoItens !== null) {
+                return true;
+            }
+        }
+
         $resultado = $this->fetchOne(
             'SELECT 1 FROM agendamentos WHERE cliente_id = :cliente_id AND profissional_id = :profissional_id LIMIT 1',
             ['cliente_id' => $clienteId, 'profissional_id' => $profissionalId]
@@ -213,6 +232,20 @@ class Cliente extends BaseModel
 
     public function getHistorico(int $clienteId): array
     {
+        if ($this->temTabelaAgendamentosItens()) {
+            return $this->fetchAll(
+                'SELECT a.id, a.data, ai.hora_inicio, ai.hora_fim, ai.valor, a.observacoes, ai.status_id, pr.nome AS procedimento_nome, pf.nome AS profissional_nome, sa.nome AS status_nome
+                 FROM agendamentos a
+                 INNER JOIN agendamentos_itens ai ON ai.agendamento_id = a.id
+                 LEFT JOIN procedimentos pr ON pr.id = ai.procedimento_id
+                 LEFT JOIN profissionais pf ON pf.id = ai.profissional_id
+                 LEFT JOIN status_agendamento sa ON sa.id = ai.status_id
+                 WHERE a.cliente_id = :cliente_id
+                 ORDER BY a.data DESC, ai.hora_inicio DESC, ai.ordem ASC',
+                ['cliente_id' => $clienteId]
+            );
+        }
+
         return $this->fetchAll(
             'SELECT a.id, a.data, a.hora_inicio, a.hora_fim, a.valor, a.observacoes, a.status_id, pr.nome AS procedimento_nome, pf.nome AS profissional_nome, sa.nome AS status_nome FROM agendamentos a LEFT JOIN procedimentos pr ON pr.id = a.procedimento_id LEFT JOIN profissionais pf ON pf.id = a.profissional_id LEFT JOIN status_agendamento sa ON sa.id = a.status_id WHERE a.cliente_id = :cliente_id ORDER BY a.data DESC, a.hora_inicio DESC',
             ['cliente_id' => $clienteId]
@@ -254,6 +287,23 @@ class Cliente extends BaseModel
     {
         $status = $this->fetchOne('SELECT id FROM status_agendamento WHERE nome = :nome LIMIT 1', ['nome' => $nome]);
         return $status ? (int)$status['id'] : null;
+    }
+
+    private function temTabelaAgendamentosItens(): bool
+    {
+        static $temTabela = null;
+
+        if ($temTabela !== null) {
+            return $temTabela;
+        }
+
+        $tabela = $this->fetchOne(
+            'SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table LIMIT 1',
+            ['table' => 'agendamentos_itens']
+        );
+
+        $temTabela = $tabela !== null;
+        return $temTabela;
     }
 
     private function findDuplicadoPorContato(string $telefone, string $whatsapp, int $ignorarId = 0): ?array

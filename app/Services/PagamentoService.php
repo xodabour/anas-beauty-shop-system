@@ -30,7 +30,7 @@ class PagamentoService
 
     public function saldoPendentePorAgendamento(array $agendamento): float
     {
-        $valorAtendimento = (float)($agendamento['valor'] ?? 0);
+        $valorAtendimento = (float)($agendamento['valor_total'] ?? $agendamento['valor'] ?? 0);
         $totalRecebido = $this->totalRecebidoPorAgendamento((int)($agendamento['id'] ?? 0));
 
         return max(0.0, round($valorAtendimento - $totalRecebido, 2));

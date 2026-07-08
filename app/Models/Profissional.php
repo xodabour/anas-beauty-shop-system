@@ -145,6 +145,17 @@ class Profissional extends BaseModel
 
     public function possuiAgendamentosFuturos(int $id): bool
     {
+        if ($this->temTabelaAgendamentosItens()) {
+            $resultadoItens = $this->fetchOne(
+                'SELECT 1 FROM agendamentos_itens ai INNER JOIN agendamentos a ON a.id = ai.agendamento_id WHERE ai.profissional_id = :id AND (a.data > CURDATE() OR (a.data = CURDATE() AND ai.hora_inicio >= CURTIME())) LIMIT 1',
+                ['id' => $id]
+            );
+
+            if ($resultadoItens !== null) {
+                return true;
+            }
+        }
+
         $resultado = $this->fetchOne(
             'SELECT 1 FROM agendamentos WHERE profissional_id = :id AND data >= CURDATE() LIMIT 1',
             ['id' => $id]
@@ -230,6 +241,23 @@ class Profissional extends BaseModel
         $tabela = $this->fetchOne(
             'SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table LIMIT 1',
             ['table' => 'profissionais_procedimentos']
+        );
+
+        $temTabela = $tabela !== null;
+        return $temTabela;
+    }
+
+    private function temTabelaAgendamentosItens(): bool
+    {
+        static $temTabela = null;
+
+        if ($temTabela !== null) {
+            return $temTabela;
+        }
+
+        $tabela = $this->fetchOne(
+            'SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table LIMIT 1',
+            ['table' => 'agendamentos_itens']
         );
 
         $temTabela = $tabela !== null;

@@ -88,6 +88,17 @@ class Procedimento extends BaseModel
 
     public function possuiAgendamentosFuturos(int $id): bool
     {
+        if ($this->temTabelaAgendamentosItens()) {
+            $resultadoItens = $this->fetchOne(
+                'SELECT 1 FROM agendamentos_itens ai INNER JOIN agendamentos a ON a.id = ai.agendamento_id WHERE ai.procedimento_id = :id AND (a.data > CURDATE() OR (a.data = CURDATE() AND ai.hora_inicio >= CURTIME())) LIMIT 1',
+                ['id' => $id]
+            );
+
+            if ($resultadoItens !== null) {
+                return true;
+            }
+        }
+
         $resultado = $this->fetchOne(
             'SELECT 1 FROM agendamentos WHERE procedimento_id = :id AND (data > CURDATE() OR (data = CURDATE() AND hora_inicio >= CURTIME())) LIMIT 1',
             ['id' => $id]
@@ -99,5 +110,22 @@ class Procedimento extends BaseModel
     public function deactivate(int $id): void
     {
         $this->setStatus($id, false);
+    }
+
+    private function temTabelaAgendamentosItens(): bool
+    {
+        static $temTabela = null;
+
+        if ($temTabela !== null) {
+            return $temTabela;
+        }
+
+        $tabela = $this->fetchOne(
+            'SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table LIMIT 1',
+            ['table' => 'agendamentos_itens']
+        );
+
+        $temTabela = $tabela !== null;
+        return $temTabela;
     }
 }

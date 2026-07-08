@@ -9,19 +9,24 @@ class Dashboard extends BaseModel
         $status = $this->statusDashboard();
         $naoCancelado = $this->condicaoStatusDiferente($status['cancelado']);
         $paramsNaoCancelado = $this->paramsStatus('status_id', $status['cancelado']);
+        $usaItens = $this->tabelaAgendamentosItensDisponivel();
 
         $agendados = (int)$this->fetchOne('SELECT COUNT(*) AS total FROM agendamentos WHERE data = CURDATE()' . $naoCancelado, $paramsNaoCancelado)["total"];
+        $servicosCanceladoSql = $status['cancelado'] === null ? '' : ' AND ai.status_id <> :item_status_id';
+        $servicosParams = $status['cancelado'] === null ? [] : ['item_status_id' => $status['cancelado']];
+        $servicos = $usaItens ? (int)$this->fetchOne('SELECT COUNT(*) AS total FROM agendamentos_itens ai INNER JOIN agendamentos a ON a.id = ai.agendamento_id WHERE a.data = CURDATE()' . $servicosCanceladoSql, $servicosParams)["total"] : $agendados;
         $concluidos = $this->contarHojePorStatus($status['concluido']);
         $cancelados = $this->contarHojePorStatus($status['cancelado']);
-        $previsto = (float)$this->fetchOne('SELECT COALESCE(SUM(valor),0) AS total FROM agendamentos WHERE data = CURDATE()' . $naoCancelado, $paramsNaoCancelado)["total"];
+        $previsto = (float)$this->fetchOne('SELECT COALESCE(SUM(' . $this->valorAgendamentoSql() . '),0) AS total FROM agendamentos WHERE data = CURDATE()' . $naoCancelado, $paramsNaoCancelado)["total"];
         $realizado = $this->somarHojePorStatus($status['concluido']);
         $recebido = $this->somarRecebidoHoje();
         $pendente = $this->somarPendenteHoje();
-        $livres = max(0, $capacidadeDia - $agendados);
-        $ocupacao = $capacidadeDia > 0 ? round(($agendados / $capacidadeDia) * 100, 1) : 0;
+        $livres = max(0, $capacidadeDia - $servicos);
+        $ocupacao = $capacidadeDia > 0 ? round(($servicos / $capacidadeDia) * 100, 1) : 0;
 
         return [
             'agendados' => $agendados,
+            'servicos' => $servicos,
             'concluidos' => $concluidos,
             'cancelados' => $cancelados,
             'faturamento_previsto' => $previsto,
@@ -69,7 +74,7 @@ class Dashboard extends BaseModel
         }
 
         $resultado = $this->fetchOne(
-            'SELECT COALESCE(SUM(valor),0) AS total FROM agendamentos WHERE data = CURDATE() AND status_id = :status_id',
+            'SELECT COALESCE(SUM(' . $this->valorAgendamentoSql() . '),0) AS total FROM agendamentos WHERE data = CURDATE() AND status_id = :status_id',
             ['status_id' => $statusId]
         );
 
@@ -102,7 +107,7 @@ class Dashboard extends BaseModel
 
         try {
             $resultado = $this->fetchOne(
-                'SELECT COALESCE(SUM(GREATEST(a.valor - COALESCE(p.total_recebido, 0), 0)), 0) AS total FROM agendamentos a LEFT JOIN (SELECT agendamento_id, SUM(valor) AS total_recebido FROM pagamentos WHERE status = :status GROUP BY agendamento_id) p ON p.agendamento_id = a.id WHERE a.data = CURDATE()',
+                'SELECT COALESCE(SUM(GREATEST(' . $this->valorAgendamentoAliasSql('a') . ' - COALESCE(p.total_recebido, 0), 0)), 0) AS total FROM agendamentos a LEFT JOIN (SELECT agendamento_id, SUM(valor) AS total_recebido FROM pagamentos WHERE status = :status GROUP BY agendamento_id) p ON p.agendamento_id = a.id WHERE a.data = CURDATE()',
                 ['status' => 'recebido']
             );
         } catch (Throwable $e) {
@@ -124,6 +129,58 @@ class Dashboard extends BaseModel
         }
 
         return (int)($resultado['total'] ?? 0) > 0;
+    }
+
+    private function tabelaAgendamentosItensDisponivel(): bool
+    {
+        static $disponivel = null;
+        if ($disponivel !== null) {
+            return $disponivel;
+        }
+
+        try {
+            $resultado = $this->fetchOne(
+                'SELECT COUNT(*) AS total FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name',
+                ['table_name' => 'agendamentos_itens']
+            );
+        } catch (Throwable $e) {
+            $disponivel = false;
+            return false;
+        }
+
+        $disponivel = (int)($resultado['total'] ?? 0) > 0;
+        return $disponivel;
+    }
+
+    private function colunaValorTotalDisponivel(): bool
+    {
+        static $disponivel = null;
+        if ($disponivel !== null) {
+            return $disponivel;
+        }
+
+        try {
+            $resultado = $this->fetchOne(
+                'SELECT COUNT(*) AS total FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name AND COLUMN_NAME = :column_name',
+                ['table_name' => 'agendamentos', 'column_name' => 'valor_total']
+            );
+        } catch (Throwable $e) {
+            $disponivel = false;
+            return false;
+        }
+
+        $disponivel = (int)($resultado['total'] ?? 0) > 0;
+        return $disponivel;
+    }
+
+    private function valorAgendamentoSql(): string
+    {
+        return $this->colunaValorTotalDisponivel() ? 'COALESCE(valor_total, valor, 0)' : 'valor';
+    }
+
+    private function valorAgendamentoAliasSql(string $alias): string
+    {
+        return $this->colunaValorTotalDisponivel() ? 'COALESCE(' . $alias . '.valor_total, ' . $alias . '.valor, 0)' : $alias . '.valor';
     }
 
     private function condicaoStatusDiferente(?int $statusId, string $param = 'status_id'): string
@@ -295,10 +352,15 @@ class Dashboard extends BaseModel
         $paramsNaoCancelado = $this->paramsStatus('status_id', $status['cancelado']);
 
         $totalAtendimentos = (int)$this->fetchOne('SELECT COUNT(*) AS total FROM agendamentos WHERE data BETWEEN DATE_SUB(CURDATE(), INTERVAL 6 DAY) AND CURDATE()')["total"];
-        $faturamento = (float)$this->fetchOne('SELECT COALESCE(SUM(valor),0) AS total FROM agendamentos WHERE data BETWEEN DATE_SUB(CURDATE(), INTERVAL 6 DAY) AND CURDATE()' . $naoCancelado, $paramsNaoCancelado)["total"];
+        $faturamento = (float)$this->fetchOne('SELECT COALESCE(SUM(' . $this->valorAgendamentoSql() . '),0) AS total FROM agendamentos WHERE data BETWEEN DATE_SUB(CURDATE(), INTERVAL 6 DAY) AND CURDATE()' . $naoCancelado, $paramsNaoCancelado)["total"];
         $novosClientes = (int)$this->fetchOne('SELECT COUNT(*) AS total FROM clientes WHERE criado_em BETWEEN DATE_SUB(CURDATE(), INTERVAL 6 DAY) AND CURDATE()')["total"];
-        $procedimentoMaisRealizado = $this->fetchOne('SELECT pr.nome AS nome, COUNT(*) AS total FROM agendamentos a LEFT JOIN procedimentos pr ON pr.id = a.procedimento_id WHERE a.data BETWEEN DATE_SUB(CURDATE(), INTERVAL 6 DAY) AND CURDATE() GROUP BY a.procedimento_id ORDER BY total DESC, pr.nome ASC LIMIT 1');
-        $profissionalMaisAtendimentos = $this->fetchOne('SELECT pf.nome AS nome, COUNT(*) AS total FROM agendamentos a LEFT JOIN profissionais pf ON pf.id = a.profissional_id WHERE a.data BETWEEN DATE_SUB(CURDATE(), INTERVAL 6 DAY) AND CURDATE() GROUP BY a.profissional_id ORDER BY total DESC, pf.nome ASC LIMIT 1');
+        if ($this->tabelaAgendamentosItensDisponivel()) {
+            $procedimentoMaisRealizado = $this->fetchOne('SELECT pr.nome AS nome, COUNT(*) AS total FROM agendamentos_itens ai INNER JOIN agendamentos a ON a.id = ai.agendamento_id LEFT JOIN procedimentos pr ON pr.id = ai.procedimento_id WHERE a.data BETWEEN DATE_SUB(CURDATE(), INTERVAL 6 DAY) AND CURDATE() GROUP BY ai.procedimento_id ORDER BY total DESC, pr.nome ASC LIMIT 1');
+            $profissionalMaisAtendimentos = $this->fetchOne('SELECT pf.nome AS nome, COUNT(*) AS total FROM agendamentos_itens ai INNER JOIN agendamentos a ON a.id = ai.agendamento_id LEFT JOIN profissionais pf ON pf.id = ai.profissional_id WHERE a.data BETWEEN DATE_SUB(CURDATE(), INTERVAL 6 DAY) AND CURDATE() GROUP BY ai.profissional_id ORDER BY total DESC, pf.nome ASC LIMIT 1');
+        } else {
+            $procedimentoMaisRealizado = $this->fetchOne('SELECT pr.nome AS nome, COUNT(*) AS total FROM agendamentos a LEFT JOIN procedimentos pr ON pr.id = a.procedimento_id WHERE a.data BETWEEN DATE_SUB(CURDATE(), INTERVAL 6 DAY) AND CURDATE() GROUP BY a.procedimento_id ORDER BY total DESC, pr.nome ASC LIMIT 1');
+            $profissionalMaisAtendimentos = $this->fetchOne('SELECT pf.nome AS nome, COUNT(*) AS total FROM agendamentos a LEFT JOIN profissionais pf ON pf.id = a.profissional_id WHERE a.data BETWEEN DATE_SUB(CURDATE(), INTERVAL 6 DAY) AND CURDATE() GROUP BY a.profissional_id ORDER BY total DESC, pf.nome ASC LIMIT 1');
+        }
 
         return [
             'total_atendimentos' => $totalAtendimentos,
@@ -316,7 +378,7 @@ class Dashboard extends BaseModel
         $paramsNaoCancelado = $this->paramsStatus('status_id', $status['cancelado']);
 
         $totalClientesAtendidos = (int)$this->fetchOne('SELECT COUNT(DISTINCT cliente_id) AS total FROM agendamentos WHERE data BETWEEN DATE_SUB(CURDATE(), INTERVAL 29 DAY) AND CURDATE() AND cliente_id > 0')["total"];
-        $totalFaturado = (float)$this->fetchOne('SELECT COALESCE(SUM(valor),0) AS total FROM agendamentos WHERE data BETWEEN DATE_SUB(CURDATE(), INTERVAL 29 DAY) AND CURDATE()' . $naoCancelado, $paramsNaoCancelado)["total"];
+        $totalFaturado = (float)$this->fetchOne('SELECT COALESCE(SUM(' . $this->valorAgendamentoSql() . '),0) AS total FROM agendamentos WHERE data BETWEEN DATE_SUB(CURDATE(), INTERVAL 29 DAY) AND CURDATE()' . $naoCancelado, $paramsNaoCancelado)["total"];
         $totalAtendimentos = (int)$this->fetchOne('SELECT COUNT(*) AS total FROM agendamentos WHERE data BETWEEN DATE_SUB(CURDATE(), INTERVAL 29 DAY) AND CURDATE()' . $naoCancelado, $paramsNaoCancelado)["total"];
         $ticketMedio = $totalAtendimentos > 0 ? round($totalFaturado / $totalAtendimentos, 2) : 0;
         $cancelamentos = $this->contarPeriodoPorStatus($status['cancelado'], 29);
@@ -338,6 +400,22 @@ class Dashboard extends BaseModel
         $status = $this->statusDashboard();
         $naoCancelado = $status['cancelado'] === null ? '' : ' AND a.status_id <> :cancelado_id';
         $params = $status['cancelado'] === null ? [] : ['cancelado_id' => $status['cancelado']];
+
+        if ($this->tabelaAgendamentosItensDisponivel()) {
+            $naoCanceladoItem = $status['cancelado'] === null ? '' : ' AND ai.status_id <> :cancelado_id';
+            return $this->fetchAll(
+                'SELECT a.id, ai.hora_inicio, ai.hora_fim, a.data, c.nome AS cliente_nome, p.nome AS profissional_nome, pr.nome AS procedimento_nome, pr.cor_agenda, ai.valor, ai.status_id, sa.nome AS status_nome
+                 FROM agendamentos_itens ai
+                 INNER JOIN agendamentos a ON a.id = ai.agendamento_id
+                 LEFT JOIN clientes c ON c.id = a.cliente_id
+                 LEFT JOIN profissionais p ON p.id = ai.profissional_id
+                 LEFT JOIN procedimentos pr ON pr.id = ai.procedimento_id
+                 LEFT JOIN status_agendamento sa ON sa.id = ai.status_id
+                 WHERE a.data = CURDATE()' . $naoCanceladoItem . '
+                 ORDER BY ai.hora_inicio ASC LIMIT 6',
+                $params
+            );
+        }
 
         return $this->fetchAll(
             'SELECT a.id, a.hora_inicio, a.hora_fim, a.data, c.nome AS cliente_nome, p.nome AS profissional_nome, pr.nome AS procedimento_nome, pr.cor_agenda, a.valor, a.status_id, sa.nome AS status_nome FROM agendamentos a LEFT JOIN clientes c ON c.id = a.cliente_id LEFT JOIN profissionais p ON p.id = a.profissional_id LEFT JOIN procedimentos pr ON pr.id = a.procedimento_id LEFT JOIN status_agendamento sa ON sa.id = a.status_id WHERE a.data = CURDATE()' . $naoCancelado . ' ORDER BY a.hora_inicio ASC LIMIT 6',

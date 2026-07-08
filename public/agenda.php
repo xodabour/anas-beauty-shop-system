@@ -53,7 +53,6 @@ if (!$authService->possuiPermissao('agenda') && $authService->possuiPermissao('m
 function montarProcedimentosPorProfissional(array $profissionais, array $procedimentos, Profissional $profissionalModel): array
 {
     $mapa = [];
-
     foreach ($profissionais as $profissional) {
         $profissionalId = (int)($profissional['id'] ?? 0);
         if ($profissionalId <= 0) {
@@ -61,7 +60,6 @@ function montarProcedimentosPorProfissional(array $profissionais, array $procedi
         }
 
         $mapa[$profissionalId] = [];
-
         foreach ($procedimentos as $procedimento) {
             $procedimentoId = (int)($procedimento['id'] ?? 0);
             if ($procedimentoId > 0 && $profissionalModel->executaProcedimento($profissionalId, $procedimentoId)) {
@@ -75,37 +73,73 @@ function montarProcedimentosPorProfissional(array $profissionais, array $procedi
 
 function montarStatusFinanceiroAgenda(array $agendamentos, Pagamento $pagamentoModel): array
 {
-    $agendamentoIds = array_map(static fn($agendamento) => (int)($agendamento['id'] ?? 0), $agendamentos);
+    $agendamentoIds = array_map(static fn($agendamento) => (int)($agendamento['id'] ?? $agendamento['agendamento_id'] ?? 0), $agendamentos);
     $totaisRecebidos = $pagamentoModel->totaisRecebidosPorAgendamentos($agendamentoIds);
     $statusFinanceiro = [];
 
     foreach ($agendamentos as $agendamento) {
-        $agendamentoId = (int)($agendamento['id'] ?? 0);
-        $valor = round((float)($agendamento['valor'] ?? 0), 2);
+        $agendamentoId = (int)($agendamento['id'] ?? $agendamento['agendamento_id'] ?? 0);
+        $valor = round((float)($agendamento['valor_total'] ?? $agendamento['valor'] ?? 0), 2);
         if ($agendamentoId <= 0 || $valor <= 0) {
             continue;
         }
 
         $totalRecebido = round((float)($totaisRecebidos[$agendamentoId] ?? 0), 2);
         if ($totalRecebido >= $valor) {
-            $statusFinanceiro[$agendamentoId] = [
-                'label' => 'Pago',
-                'class' => 'bg-emerald-100 text-emerald-700',
-            ];
+            $statusFinanceiro[$agendamentoId] = ['label' => 'Pago', 'class' => 'bg-emerald-100 text-emerald-700'];
         } elseif ($totalRecebido > 0) {
-            $statusFinanceiro[$agendamentoId] = [
-                'label' => 'Parcial',
-                'class' => 'bg-amber-100 text-amber-700',
-            ];
+            $statusFinanceiro[$agendamentoId] = ['label' => 'Parcial', 'class' => 'bg-amber-100 text-amber-700'];
         } else {
-            $statusFinanceiro[$agendamentoId] = [
-                'label' => 'Pendente',
-                'class' => 'bg-slate-100 text-slate-700',
-            ];
+            $statusFinanceiro[$agendamentoId] = ['label' => 'Pendente', 'class' => 'bg-slate-100 text-slate-700'];
         }
     }
 
     return $statusFinanceiro;
+}
+
+function montarItensPost(array $post): array
+{
+    $profissionais = $post['profissional_id'] ?? [];
+    if (!is_array($profissionais)) {
+        return [[
+            'profissional_id' => $post['profissional_id'] ?? 0,
+            'procedimento_id' => $post['procedimento_id'] ?? 0,
+            'hora_inicio' => $post['hora_inicio'] ?? '',
+            'duracao_minutos' => $post['duracao'] ?? $post['duracao_minutos'] ?? 0,
+            'valor' => $post['valor'] ?? '',
+            'observacoes' => $post['observacoes_item'] ?? '',
+        ]];
+    }
+
+    $itens = [];
+    foreach ($profissionais as $index => $profissionalId) {
+        $itens[] = [
+            'profissional_id' => $profissionalId,
+            'procedimento_id' => $post['procedimento_id'][$index] ?? 0,
+            'hora_inicio' => $post['hora_inicio'][$index] ?? '',
+            'duracao_minutos' => $post['duracao_minutos'][$index] ?? $post['duracao'][$index] ?? 0,
+            'valor' => $post['valor'][$index] ?? '',
+            'observacoes' => $post['observacoes_item'][$index] ?? '',
+        ];
+    }
+
+    return $itens;
+}
+
+function agendamentoPertenceAoEscopo(array $agendamento, ?array $profissionalScope): bool
+{
+    $profissionalId = $profissionalScope ? (int)$profissionalScope['id'] : 0;
+    if ($profissionalId <= 0) {
+        return false;
+    }
+
+    foreach (($agendamento['itens'] ?? []) as $item) {
+        if ((int)($item['profissional_id'] ?? 0) === $profissionalId) {
+            return true;
+        }
+    }
+
+    return (int)($agendamento['profissional_id'] ?? 0) === $profissionalId;
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -163,30 +197,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $completeId = (int)($_POST['complete'] ?? 0);
         if ($canManage) {
             try {
-                $agendamentoAtual = $agendamentoModel->find($completeId);
-
-                if ($agendamentoAtual) {
-                    $statusConcluido = $agendamentoModel->statusIdPorNomes(['Concluido', 'Concluído']);
-                    if ($statusConcluido === null) {
-                        throw new RuntimeException('Status Concluido nao encontrado.');
-                    }
-
-                    $agendamentoModel->update($completeId, [
-                        'cliente_id' => (int)$agendamentoAtual['cliente_id'],
-                        'profissional_id' => (int)$agendamentoAtual['profissional_id'],
-                        'procedimento_id' => (int)$agendamentoAtual['procedimento_id'],
-                        'status_id' => $statusConcluido,
-                        'data' => $agendamentoAtual['data'],
-                        'hora_inicio' => $agendamentoAtual['hora_inicio'],
-                        'hora_fim' => $agendamentoAtual['hora_fim'],
-                        'valor' => (float)$agendamentoAtual['valor'],
-                        'observacoes' => $agendamentoAtual['observacoes'],
-                    ]);
-                    $logService->registrar($_SESSION['user_data'] ?? null, 'Agenda', 'Status alterado', 'agendamentos', $completeId, 'Agendamento concluido');
-                    setFlash('success', 'Agendamento concluido.');
-                } else {
-                    setFlash('error', 'Agendamento nao encontrado.');
-                }
+                $agendaService->concluirAgendamento($completeId);
+                $logService->registrar($_SESSION['user_data'] ?? null, 'Agenda', 'Status alterado', 'agendamentos', $completeId, 'Agendamento concluido');
+                setFlash('success', 'Agendamento concluido.');
             } catch (Throwable $e) {
                 setFlash('error', $e->getMessage());
             }
@@ -205,28 +218,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $id = (int)($_POST['id'] ?? 0);
-    $clienteId = (int)($_POST['cliente_id'] ?? 0);
-    $profissionalId = (int)($_POST['profissional_id'] ?? 0);
-    $procedimentoId = (int)($_POST['procedimento_id'] ?? 0);
     $data = trim($_POST['data'] ?? '');
-    $horaInicio = trim($_POST['hora_inicio'] ?? '');
-    $duracao = (int)($_POST['duracao'] ?? 0);
-    $statusId = isset($_POST['status_id']) ? (int)$_POST['status_id'] : null;
-    $valor = trim($_POST['valor'] ?? '');
-    $observacoes = trim($_POST['observacoes'] ?? '');
-
     $dados = [
-        'cliente_id' => $clienteId,
-        'profissional_id' => $profissionalId,
-        'procedimento_id' => $procedimentoId,
+        'cliente_id' => (int)($_POST['cliente_id'] ?? 0),
         'data' => $data,
-        'hora_inicio' => $horaInicio,
-        'duracao' => $duracao,
-        'valor' => $valor,
-        'observacoes' => $observacoes,
+        'observacoes' => trim($_POST['observacoes'] ?? ''),
+        'itens' => montarItensPost($_POST),
     ];
-    if ($statusId !== null && $statusId > 0) {
-        $dados['status_id'] = $statusId;
+    if (!empty($_POST['status_id'])) {
+        $dados['status_id'] = (int)$_POST['status_id'];
     }
 
     try {
@@ -249,13 +249,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-if (isset($_GET['cancel'])) {
-    setFlash('error', 'Acao invalida. Tente novamente.');
-    header('Location: agenda.php?data=' . urlencode($dataSelecionada));
-    exit;
-}
-
-if (isset($_GET['complete'])) {
+if (isset($_GET['cancel']) || isset($_GET['complete'])) {
     setFlash('error', 'Acao invalida. Tente novamente.');
     header('Location: agenda.php?data=' . urlencode($dataSelecionada));
     exit;
@@ -272,7 +266,17 @@ if ($action === 'new') {
     $profissionais = $profissionalModel->all();
     $procedimentos = $procedimentoModel->all();
     $procedimentosPorProfissional = montarProcedimentosPorProfissional($profissionais, $procedimentos, $profissionalModel);
-    renderView('agenda/form', ['agendamento' => null, 'clientes' => $clientes, 'profissionais' => $profissionais, 'procedimentos' => $procedimentos, 'procedimentosPorProfissional' => $procedimentosPorProfissional, 'dataSelecionada' => $dataSelecionada, 'mode' => 'create', 'statusOptions' => $statusOptions, 'statusPadraoId' => $statusPadraoId]);
+    renderView('agenda/form', [
+        'agendamento' => null,
+        'clientes' => $clientes,
+        'profissionais' => $profissionais,
+        'procedimentos' => $procedimentos,
+        'procedimentosPorProfissional' => $procedimentosPorProfissional,
+        'dataSelecionada' => $dataSelecionada,
+        'mode' => 'create',
+        'statusOptions' => $statusOptions,
+        'statusPadraoId' => $statusPadraoId,
+    ]);
     exit;
 }
 
@@ -283,24 +287,9 @@ if ($action === 'edit' && $id > 0) {
         exit;
     }
 
-    $agendamento = $agendaService->listarPorData($dataSelecionada);
-    if ($usarEscopoProfissional) {
-        $profissionalIdEscopo = $profissionalScope ? (int)$profissionalScope['id'] : 0;
-        $agendamento = array_filter($agendamento, static fn($item) => (int)($item['profissional_id'] ?? 0) === $profissionalIdEscopo);
-    }
-    $agendamento = current(array_filter($agendamento, static fn($item) => (int)$item['id'] === $id));
-
-    if (!$agendamento) {
-        $agendamento = $agendaService->listarPorData(date('Y-m-d'));
-        if ($usarEscopoProfissional) {
-            $profissionalIdEscopo = $profissionalScope ? (int)$profissionalScope['id'] : 0;
-            $agendamento = array_filter($agendamento, static fn($item) => (int)($item['profissional_id'] ?? 0) === $profissionalIdEscopo);
-        }
-        $agendamento = current(array_filter($agendamento, static fn($item) => (int)$item['id'] === $id));
-    }
-
-    if (!$agendamento) {
-        setFlash('error', 'Agendamento não encontrado.');
+    $agendamento = $agendaService->buscarPorId($id);
+    if (!$agendamento || ($usarEscopoProfissional && !agendamentoPertenceAoEscopo($agendamento, $profissionalScope))) {
+        setFlash('error', 'Agendamento nao encontrado.');
         header('Location: agenda.php?data=' . urlencode($dataSelecionada));
         exit;
     }
@@ -309,20 +298,24 @@ if ($action === 'edit' && $id > 0) {
     $profissionais = $profissionalModel->all();
     $procedimentos = $procedimentoModel->all();
     $procedimentosPorProfissional = montarProcedimentosPorProfissional($profissionais, $procedimentos, $profissionalModel);
-    renderView('agenda/form', ['agendamento' => $agendamento, 'clientes' => $clientes, 'profissionais' => $profissionais, 'procedimentos' => $procedimentos, 'procedimentosPorProfissional' => $procedimentosPorProfissional, 'dataSelecionada' => $dataSelecionada, 'mode' => 'edit', 'statusOptions' => $statusOptions, 'statusPadraoId' => $statusPadraoId]);
+    renderView('agenda/form', [
+        'agendamento' => $agendamento,
+        'clientes' => $clientes,
+        'profissionais' => $profissionais,
+        'procedimentos' => $procedimentos,
+        'procedimentosPorProfissional' => $procedimentosPorProfissional,
+        'dataSelecionada' => $dataSelecionada,
+        'mode' => 'edit',
+        'statusOptions' => $statusOptions,
+        'statusPadraoId' => $statusPadraoId,
+    ]);
     exit;
 }
 
 if ($action === 'show' && $id > 0) {
-    $agendamentos = $agendaService->listarPorData($dataSelecionada);
-    if ($usarEscopoProfissional) {
-        $profissionalIdEscopo = $profissionalScope ? (int)$profissionalScope['id'] : 0;
-        $agendamentos = array_filter($agendamentos, static fn($item) => (int)($item['profissional_id'] ?? 0) === $profissionalIdEscopo);
-    }
-    $agendamento = current(array_filter($agendamentos, static fn($item) => (int)$item['id'] === $id));
-
-    if (!$agendamento) {
-        setFlash('error', 'Agendamento não encontrado.');
+    $agendamento = $agendaService->buscarPorId($id);
+    if (!$agendamento || ($usarEscopoProfissional && !agendamentoPertenceAoEscopo($agendamento, $profissionalScope))) {
+        setFlash('error', 'Agendamento nao encontrado.');
         header('Location: agenda.php?data=' . urlencode($dataSelecionada));
         exit;
     }
@@ -336,7 +329,7 @@ if ($action === 'show' && $id > 0) {
         $totalRecebido = 0.0;
         $formasPagamento = [];
     }
-    $saldoPendente = max(0.0, round((float)($agendamento['valor'] ?? 0) - $totalRecebido, 2));
+    $saldoPendente = max(0.0, round((float)($agendamento['valor_total'] ?? $agendamento['valor'] ?? 0) - $totalRecebido, 2));
     $financeiroStatus = montarStatusFinanceiroAgenda([$agendamento], $pagamentoModel);
 
     renderView('agenda/show', [
@@ -357,8 +350,11 @@ if ($usarEscopoProfissional) {
     $profissionalIdEscopo = $profissionalScope ? (int)$profissionalScope['id'] : 0;
     $agendamentos = array_filter($agendamentos, static fn($item) => (int)($item['profissional_id'] ?? 0) === $profissionalIdEscopo);
 }
+$agendamentoIds = array_values(array_unique(array_map(static fn($item) => (int)($item['id'] ?? $item['agendamento_id'] ?? 0), $agendamentos)));
+
 renderView('agenda/index', [
     'agendamentos' => $agendamentos,
+    'totalAtendimentos' => count($agendamentoIds),
     'dataSelecionada' => $dataSelecionada,
     'canManage' => $canManage,
     'horarioDia' => $configuracaoService->horarioPorData($dataSelecionada),

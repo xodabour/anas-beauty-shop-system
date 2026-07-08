@@ -1,5 +1,6 @@
 <?php
 $agendamento = $agendamento ?? [];
+$itens = $agendamento['itens'] ?? [];
 $canManage = $canManage ?? false;
 $dataSelecionada = $dataSelecionada ?? ($agendamento['data'] ?? date('Y-m-d'));
 $pagamentos = $pagamentos ?? [];
@@ -7,6 +8,7 @@ $totalRecebido = (float)($totalRecebido ?? 0);
 $saldoPendente = (float)($saldoPendente ?? 0);
 $formasPagamento = $formasPagamento ?? [];
 $financeiroStatus = $financeiroStatus ?? null;
+$valorTotal = (float)($agendamento['valor_total'] ?? $agendamento['valor'] ?? 0);
 $flashSuccess = getFlash('success');
 $flashError = getFlash('error');
 ?>
@@ -31,18 +33,21 @@ $flashError = getFlash('error');
     <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div class="space-y-3 text-sm text-slate-700">
             <div><span class="font-semibold">Cliente:</span> <?= htmlspecialchars($agendamento['cliente_nome'] ?? 'Nao informado', ENT_QUOTES, 'UTF-8') ?></div>
-            <div><span class="font-semibold">Profissional:</span> <?= htmlspecialchars($agendamento['profissional_nome'] ?? 'Nao informado', ENT_QUOTES, 'UTF-8') ?></div>
-            <div><span class="font-semibold">Procedimento:</span> <?= htmlspecialchars($agendamento['procedimento_nome'] ?? 'Nao informado', ENT_QUOTES, 'UTF-8') ?></div>
             <div><span class="font-semibold">Data:</span> <?= htmlspecialchars($agendamento['data'] ?? '', ENT_QUOTES, 'UTF-8') ?></div>
-            <div><span class="font-semibold">Horario:</span> <?= htmlspecialchars(($agendamento['hora_inicio'] ?? '') . ' - ' . ($agendamento['hora_fim'] ?? ''), ENT_QUOTES, 'UTF-8') ?></div>
-            <div><span class="font-semibold">Status:</span> <?= htmlspecialchars($agendamento['status_nome'] ?? 'Agendado', ENT_QUOTES, 'UTF-8') ?></div>
-            <div><span class="font-semibold">Valor:</span> R$ <?= number_format((float)($agendamento['valor'] ?? 0), 2, ',', '.') ?></div>
-            <div><span class="font-semibold">Observacoes:</span> <?= nl2br(htmlspecialchars($agendamento['observacoes'] ?? 'Nenhuma.', ENT_QUOTES, 'UTF-8')) ?></div>
+            <div><span class="font-semibold">Status geral:</span> <?= htmlspecialchars($agendamento['status_nome'] ?? 'Agendado', ENT_QUOTES, 'UTF-8') ?></div>
+            <div><span class="font-semibold">Valor total:</span> R$ <?= number_format($valorTotal, 2, ',', '.') ?></div>
+            <div><span class="font-semibold">Observacoes gerais:</span> <?= nl2br(htmlspecialchars($agendamento['observacoes'] ?? 'Nenhuma.', ENT_QUOTES, 'UTF-8')) ?></div>
         </div>
 
         <div class="mt-4 flex flex-wrap gap-2">
             <?php if ($canManage): ?>
                 <a href="agenda.php?action=edit&id=<?= (int)($agendamento['id'] ?? 0) ?>&data=<?= urlencode($dataSelecionada) ?>" class="rounded-lg bg-slate-800 px-3 py-2 text-sm text-white">Editar</a>
+                <form method="post" onsubmit="return confirm('Confirmar conclusao deste atendimento?');">
+                    <?= csrfField() ?>
+                    <input type="hidden" name="acao" value="complete">
+                    <input type="hidden" name="complete" value="<?= (int)($agendamento['id'] ?? 0) ?>">
+                    <button type="submit" class="rounded-lg bg-emerald-600 px-3 py-2 text-sm text-white">Concluir</button>
+                </form>
                 <form method="post" onsubmit="return confirm('Deseja cancelar este agendamento?');">
                     <?= csrfField() ?>
                     <input type="hidden" name="acao" value="cancel">
@@ -52,6 +57,36 @@ $flashError = getFlash('error');
             <?php endif; ?>
             <a href="agenda.php?data=<?= urlencode($dataSelecionada) ?>" class="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700">Voltar</a>
         </div>
+    </div>
+
+    <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <h2 class="text-base font-semibold text-slate-800">Servicos</h2>
+        <?php if (empty($itens)): ?>
+            <p class="mt-2 text-sm text-slate-500">Nenhum servico vinculado.</p>
+        <?php else: ?>
+            <div class="mt-3 space-y-3">
+                <?php foreach ($itens as $item): ?>
+                    <div class="rounded-2xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+                        <div class="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                                <p class="font-semibold text-slate-800"><?= htmlspecialchars($item['procedimento_nome'] ?? 'Procedimento', ENT_QUOTES, 'UTF-8') ?></p>
+                                <p class="mt-1 text-slate-600"><?= htmlspecialchars($item['profissional_nome'] ?? 'Profissional', ENT_QUOTES, 'UTF-8') ?></p>
+                            </div>
+                            <span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700"><?= htmlspecialchars($item['status_nome'] ?? 'Status', ENT_QUOTES, 'UTF-8') ?></span>
+                        </div>
+                        <div class="mt-3 grid gap-2 sm:grid-cols-4">
+                            <div><span class="font-semibold">Horario:</span> <?= htmlspecialchars(($item['hora_inicio'] ?? '') . ' - ' . ($item['hora_fim'] ?? ''), ENT_QUOTES, 'UTF-8') ?></div>
+                            <div><span class="font-semibold">Duracao:</span> <?= (int)($item['duracao_minutos'] ?? 0) ?> min</div>
+                            <div><span class="font-semibold">Valor:</span> R$ <?= number_format((float)($item['valor'] ?? 0), 2, ',', '.') ?></div>
+                            <div><span class="font-semibold">Ordem:</span> <?= (int)($item['ordem'] ?? 1) ?></div>
+                        </div>
+                        <?php if (!empty($item['observacoes'])): ?>
+                            <p class="mt-2 text-slate-500"><?= nl2br(htmlspecialchars($item['observacoes'], ENT_QUOTES, 'UTF-8')) ?></p>
+                        <?php endif; ?>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
     </div>
 
     <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -65,7 +100,7 @@ $flashError = getFlash('error');
         <div class="mt-3 grid gap-3 text-sm sm:grid-cols-3">
             <div class="rounded-lg bg-slate-50 p-3">
                 <p class="text-slate-500">Valor do atendimento</p>
-                <p class="mt-1 font-semibold text-slate-800">R$ <?= number_format((float)($agendamento['valor'] ?? 0), 2, ',', '.') ?></p>
+                <p class="mt-1 font-semibold text-slate-800">R$ <?= number_format($valorTotal, 2, ',', '.') ?></p>
             </div>
             <div class="rounded-lg bg-slate-50 p-3">
                 <p class="text-slate-500">Total recebido</p>

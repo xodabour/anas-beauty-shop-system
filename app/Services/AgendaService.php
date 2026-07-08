@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../Models/Agendamento.php';
+require_once __DIR__ . '/../Models/AgendamentoItem.php';
 require_once __DIR__ . '/../Models/Cliente.php';
 require_once __DIR__ . '/../Models/Profissional.php';
 require_once __DIR__ . '/../Models/Procedimento.php';
@@ -15,7 +16,9 @@ class EntidadeInativaException extends AgendaException {}
 
 class AgendaService
 {
+    private PDO $pdo;
     private Agendamento $agendamentoModel;
+    private AgendamentoItem $itemModel;
     private Cliente $clienteModel;
     private Profissional $profissionalModel;
     private Procedimento $procedimentoModel;
@@ -23,7 +26,9 @@ class AgendaService
 
     public function __construct(PDO $pdo)
     {
+        $this->pdo = $pdo;
         $this->agendamentoModel = new Agendamento($pdo);
+        $this->itemModel = new AgendamentoItem($pdo);
         $this->clienteModel = new Cliente($pdo);
         $this->profissionalModel = new Profissional($pdo);
         $this->procedimentoModel = new Procedimento($pdo);
@@ -52,8 +57,13 @@ class AgendaService
         $horaFim = $this->calcularHoraFim($horaInicio, $duracao);
         $horario = $this->configuracaoService->horarioPorData($data);
         $agendamentos = $this->agendamentoModel->listarPorProfissional($profissionalId, $data);
+        if ($ignoreAgendamentoId !== null) {
+            $agendamentos = array_filter($agendamentos, static function ($agendamento) use ($ignoreAgendamentoId) {
+                return (int)($agendamento['agendamento_id'] ?? $agendamento['id'] ?? 0) !== $ignoreAgendamentoId;
+            });
+        }
 
-        if ($this->configuracaoService->conflitaComAgendamentos($horaInicio, $horaFim, $agendamentos, $horario, $ignoreAgendamentoId)) {
+        if ($this->configuracaoService->conflitaComAgendamentos($horaInicio, $horaFim, $agendamentos, $horario, null)) {
             throw new HorarioIndisponivelException('Este horario ja esta ocupado para o profissional.');
         }
 
@@ -72,29 +82,50 @@ class AgendaService
 
     public function criarAgendamento(array $dados): int
     {
-        $procedimento = $this->procedimentoModel->find((int)($dados['procedimento_id'] ?? 0));
-        if (!$procedimento || empty($procedimento['ativo'])) {
-            throw new EntidadeInativaException('Procedimento invalido ou inativo.');
+        $statusId = (int)($dados['status_id'] ?? $this->agendamentoModel->statusIdPadraoOuPrimeiro());
+        $itens = $this->prepararItens($dados, $statusId);
+
+        if (!$this->itemModel->tabelaExiste()) {
+            if (count($itens) > 1) {
+                throw new AgendamentoInvalidoException('Execute a migration de multiplos servicos antes de criar agendamentos com mais de um item.');
+            }
+            return $this->criarAgendamentoLegado($dados, $itens[0], $statusId);
         }
 
-        $duracao = (int)($dados['duracao'] ?? $procedimento['duracao_minutos']);
-        $this->validarEntidades($dados);
-        $this->validarProfissionalProcedimento((int)($dados['profissional_id'] ?? 0), (int)($dados['procedimento_id'] ?? 0));
-        $this->verificarDisponibilidade((int)($dados['profissional_id'] ?? 0), $dados['data'], $dados['hora_inicio'], $duracao);
+        $this->validarEntidadesGerais($dados);
+        $this->validarItens($itens, (string)$dados['data']);
 
-        $valor = $this->normalizarValorAgendamento($dados['valor'] ?? '', (float)$procedimento['valor']);
+        $this->pdo->beginTransaction();
+        try {
+            $primeiro = $itens[0];
+            $valorTotal = $this->somarItens($itens);
+            $agendamentoId = $this->agendamentoModel->create([
+                'cliente_id' => (int)($dados['cliente_id'] ?? 0),
+                'profissional_id' => (int)$primeiro['profissional_id'],
+                'procedimento_id' => (int)$primeiro['procedimento_id'],
+                'status_id' => $statusId,
+                'data' => $dados['data'],
+                'hora_inicio' => $primeiro['hora_inicio'],
+                'hora_fim' => $primeiro['hora_fim'],
+                'valor' => (float)$primeiro['valor'],
+                'valor_total' => $valorTotal,
+                'observacoes' => $dados['observacoes'] ?? '',
+            ]);
 
-        return $this->agendamentoModel->create([
-            'cliente_id' => (int)($dados['cliente_id'] ?? 0),
-            'profissional_id' => (int)($dados['profissional_id'] ?? 0),
-            'procedimento_id' => (int)($dados['procedimento_id'] ?? 0),
-            'status_id' => (int)($dados['status_id'] ?? $this->agendamentoModel->statusIdPadraoOuPrimeiro()),
-            'data' => $dados['data'],
-            'hora_inicio' => $dados['hora_inicio'],
-            'hora_fim' => $this->calcularHoraFim($dados['hora_inicio'], $duracao),
-            'valor' => $valor,
-            'observacoes' => $dados['observacoes'] ?? '',
-        ]);
+            foreach ($itens as $index => $item) {
+                $item['agendamento_id'] = $agendamentoId;
+                $item['ordem'] = $index + 1;
+                $this->itemModel->criar($item);
+            }
+
+            $this->agendamentoModel->atualizarValorTotal($agendamentoId, $valorTotal);
+            $this->pdo->commit();
+
+            return $agendamentoId;
+        } catch (Throwable $e) {
+            $this->pdo->rollBack();
+            throw $e;
+        }
     }
 
     public function editarAgendamento(int $id, array $dados): void
@@ -104,41 +135,80 @@ class AgendaService
             throw new AgendamentoInvalidoException('Agendamento nao encontrado.');
         }
 
-        $procedimento = $this->procedimentoModel->find((int)($dados['procedimento_id'] ?? $agendamento['procedimento_id']));
-        if (!$procedimento || empty($procedimento['ativo'])) {
-            throw new EntidadeInativaException('Procedimento invalido ou inativo.');
-        }
-
-        $valor = $this->normalizarValorAgendamento($dados['valor'] ?? '', (float)$procedimento['valor']);
-
+        $statusId = (int)($dados['status_id'] ?? $agendamento['status_id']);
         $dadosCompletos = [
             'cliente_id' => (int)($dados['cliente_id'] ?? $agendamento['cliente_id']),
-            'profissional_id' => (int)($dados['profissional_id'] ?? $agendamento['profissional_id']),
-            'procedimento_id' => (int)($dados['procedimento_id'] ?? $agendamento['procedimento_id']),
-            'status_id' => (int)($dados['status_id'] ?? $agendamento['status_id']),
             'data' => $dados['data'] ?? $agendamento['data'],
-            'hora_inicio' => $dados['hora_inicio'] ?? $agendamento['hora_inicio'],
-            'valor' => $valor,
             'observacoes' => $dados['observacoes'] ?? $agendamento['observacoes'],
+            'status_id' => $statusId,
+            'itens' => $dados['itens'] ?? null,
+            'profissional_id' => $dados['profissional_id'] ?? $agendamento['profissional_id'],
+            'procedimento_id' => $dados['procedimento_id'] ?? $agendamento['procedimento_id'],
+            'hora_inicio' => $dados['hora_inicio'] ?? $agendamento['hora_inicio'],
+            'duracao' => $dados['duracao'] ?? null,
+            'valor' => $dados['valor'] ?? $agendamento['valor'],
         ];
+        $itens = $this->prepararItens($dadosCompletos, $statusId);
 
-        $duracao = (int)($dados['duracao'] ?? $procedimento['duracao_minutos']);
-        $this->validarEntidades($dadosCompletos);
-        $this->validarProfissionalProcedimento((int)$dadosCompletos['profissional_id'], (int)$dadosCompletos['procedimento_id']);
-        $this->verificarDisponibilidade((int)$dadosCompletos['profissional_id'], $dadosCompletos['data'], $dadosCompletos['hora_inicio'], $duracao, $id);
+        if (!$this->itemModel->tabelaExiste()) {
+            if (count($itens) > 1) {
+                throw new AgendamentoInvalidoException('Execute a migration de multiplos servicos antes de salvar varios itens.');
+            }
+            $this->editarAgendamentoLegado($id, $dadosCompletos, $itens[0], $statusId);
+            return;
+        }
 
-        $dadosCompletos['hora_fim'] = $this->calcularHoraFim($dadosCompletos['hora_inicio'], $duracao);
-        $this->agendamentoModel->update($id, $dadosCompletos);
+        $this->validarEntidadesGerais($dadosCompletos);
+        $this->validarItens($itens, (string)$dadosCompletos['data'], $id);
+
+        $this->pdo->beginTransaction();
+        try {
+            $primeiro = $itens[0];
+            $valorTotal = $this->somarItens($itens);
+            $this->agendamentoModel->update($id, [
+                'cliente_id' => (int)$dadosCompletos['cliente_id'],
+                'profissional_id' => (int)$primeiro['profissional_id'],
+                'procedimento_id' => (int)$primeiro['procedimento_id'],
+                'status_id' => $statusId,
+                'data' => $dadosCompletos['data'],
+                'hora_inicio' => $primeiro['hora_inicio'],
+                'hora_fim' => $primeiro['hora_fim'],
+                'valor' => (float)$primeiro['valor'],
+                'valor_total' => $valorTotal,
+                'observacoes' => $dadosCompletos['observacoes'] ?? '',
+            ]);
+
+            $this->itemModel->excluirPorAgendamento($id);
+            foreach ($itens as $index => $item) {
+                $item['agendamento_id'] = $id;
+                $item['ordem'] = $index + 1;
+                $this->itemModel->criar($item);
+            }
+
+            $this->agendamentoModel->atualizarValorTotal($id, $valorTotal);
+            $this->pdo->commit();
+        } catch (Throwable $e) {
+            $this->pdo->rollBack();
+            throw $e;
+        }
     }
 
     public function cancelarAgendamento(int $id): void
     {
-        $agendamento = $this->agendamentoModel->find($id);
-        if (!$agendamento) {
+        if (!$this->agendamentoModel->find($id)) {
             throw new AgendamentoInvalidoException('Agendamento nao encontrado.');
         }
 
         $this->agendamentoModel->cancel($id);
+    }
+
+    public function concluirAgendamento(int $id): void
+    {
+        if (!$this->agendamentoModel->find($id)) {
+            throw new AgendamentoInvalidoException('Agendamento nao encontrado.');
+        }
+
+        $this->agendamentoModel->concluir($id);
     }
 
     public function listarAgendaHoje(): array
@@ -149,6 +219,108 @@ class AgendaService
     public function listarAgendaSemana(): array
     {
         return $this->agendamentoModel->listarSemana();
+    }
+
+    private function criarAgendamentoLegado(array $dados, array $item, int $statusId): int
+    {
+        $this->validarEntidadesGerais($dados);
+        $this->validarItens([$item], (string)$dados['data']);
+
+        return $this->agendamentoModel->create([
+            'cliente_id' => (int)($dados['cliente_id'] ?? 0),
+            'profissional_id' => (int)$item['profissional_id'],
+            'procedimento_id' => (int)$item['procedimento_id'],
+            'status_id' => $statusId,
+            'data' => $dados['data'],
+            'hora_inicio' => $item['hora_inicio'],
+            'hora_fim' => $item['hora_fim'],
+            'valor' => (float)$item['valor'],
+            'observacoes' => $dados['observacoes'] ?? '',
+        ]);
+    }
+
+    private function editarAgendamentoLegado(int $id, array $dados, array $item, int $statusId): void
+    {
+        $this->validarEntidadesGerais($dados);
+        $this->validarItens([$item], (string)$dados['data'], $id);
+
+        $this->agendamentoModel->update($id, [
+            'cliente_id' => (int)($dados['cliente_id'] ?? 0),
+            'profissional_id' => (int)$item['profissional_id'],
+            'procedimento_id' => (int)$item['procedimento_id'],
+            'status_id' => $statusId,
+            'data' => $dados['data'],
+            'hora_inicio' => $item['hora_inicio'],
+            'hora_fim' => $item['hora_fim'],
+            'valor' => (float)$item['valor'],
+            'observacoes' => $dados['observacoes'] ?? '',
+        ]);
+    }
+
+    private function prepararItens(array $dados, int $statusId): array
+    {
+        $itensOriginais = $dados['itens'] ?? null;
+        if (!is_array($itensOriginais) || empty($itensOriginais)) {
+            $itensOriginais = [[
+                'profissional_id' => $dados['profissional_id'] ?? 0,
+                'procedimento_id' => $dados['procedimento_id'] ?? 0,
+                'hora_inicio' => $dados['hora_inicio'] ?? '',
+                'duracao_minutos' => $dados['duracao_minutos'] ?? $dados['duracao'] ?? 0,
+                'valor' => $dados['valor'] ?? '',
+                'observacoes' => $dados['observacoes_item'] ?? '',
+                'status_id' => $statusId,
+            ]];
+        }
+
+        $itens = [];
+        foreach ($itensOriginais as $index => $item) {
+            $procedimento = $this->procedimentoModel->find((int)($item['procedimento_id'] ?? 0));
+            $duracao = (int)($item['duracao_minutos'] ?? $item['duracao'] ?? ($procedimento['duracao_minutos'] ?? 0));
+            $horaInicio = trim((string)($item['hora_inicio'] ?? ''));
+            $valor = $this->normalizarValorAgendamento($item['valor'] ?? '', (float)($procedimento['valor'] ?? 0));
+
+            $itens[] = [
+                'profissional_id' => (int)($item['profissional_id'] ?? 0),
+                'procedimento_id' => (int)($item['procedimento_id'] ?? 0),
+                'status_id' => (int)($item['status_id'] ?? $statusId),
+                'hora_inicio' => $horaInicio,
+                'hora_fim' => $this->calcularHoraFim($horaInicio, $duracao),
+                'duracao_minutos' => $duracao,
+                'valor' => $valor,
+                'ordem' => $index + 1,
+                'observacoes' => trim((string)($item['observacoes'] ?? $item['observacoes_item'] ?? '')),
+            ];
+        }
+
+        if (empty($itens)) {
+            throw new AgendamentoInvalidoException('Informe ao menos um servico.');
+        }
+
+        return $itens;
+    }
+
+    private function validarItens(array $itens, string $data, ?int $ignoreAgendamentoId = null): void
+    {
+        $ocupacaoLocal = [];
+        foreach ($itens as $item) {
+            $procedimento = $this->procedimentoModel->find((int)$item['procedimento_id']);
+            if (!$procedimento || empty($procedimento['ativo'])) {
+                throw new EntidadeInativaException('Procedimento invalido ou inativo.');
+            }
+
+            $profissionalId = (int)$item['profissional_id'];
+            $this->validarBase($profissionalId, $data, $item['hora_inicio'], (int)$item['duracao_minutos']);
+            $this->validarProfissionalProcedimento($profissionalId, (int)$item['procedimento_id']);
+            $this->verificarDisponibilidade($profissionalId, $data, $item['hora_inicio'], (int)$item['duracao_minutos'], $ignoreAgendamentoId);
+
+            $chave = $profissionalId . '|' . $data;
+            foreach ($ocupacaoLocal[$chave] ?? [] as $periodo) {
+                if ($this->periodosConflitam($item['hora_inicio'], $item['hora_fim'], $periodo['inicio'], $periodo['fim'])) {
+                    throw new HorarioIndisponivelException('Dois servicos do mesmo agendamento conflitam para o profissional.');
+                }
+            }
+            $ocupacaoLocal[$chave][] = ['inicio' => $item['hora_inicio'], 'fim' => $item['hora_fim']];
+        }
     }
 
     private function validarBase(int $profissionalId, string $data, string $horaInicio, int $duracao): void
@@ -184,13 +356,8 @@ class AgendaService
         }
     }
 
-    private function validarEntidades(array $dados): void
+    private function validarEntidadesGerais(array $dados): void
     {
-        $profissional = $this->profissionalModel->find((int)($dados['profissional_id'] ?? 0));
-        if (!$profissional || empty($profissional['ativo'])) {
-            throw new EntidadeInativaException('Profissional invalido ou inativo.');
-        }
-
         $cliente = $this->clienteModel->find((int)($dados['cliente_id'] ?? 0));
         if (!$cliente || empty($cliente['ativo'])) {
             throw new EntidadeInativaException('Cliente invalido ou inativo.');
@@ -261,5 +428,24 @@ class AgendaService
         }
 
         return $valorNumerico;
+    }
+
+    private function somarItens(array $itens): float
+    {
+        return round(array_reduce($itens, static fn($total, $item) => $total + (float)($item['valor'] ?? 0), 0.0), 2);
+    }
+
+    private function periodosConflitam(string $inicioA, string $fimA, string $inicioB, string $fimB): bool
+    {
+        $aInicio = strtotime($inicioA);
+        $aFim = strtotime($fimA);
+        $bInicio = strtotime($inicioB);
+        $bFim = strtotime($fimB);
+
+        if (!$aInicio || !$aFim || !$bInicio || !$bFim) {
+            return false;
+        }
+
+        return $aInicio < $bFim && $aFim > $bInicio;
     }
 }

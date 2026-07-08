@@ -10,6 +10,17 @@ $dataSelecionada = $dataSelecionada ?? date('Y-m-d');
 $statusOptions = $statusOptions ?? [];
 $statusPadraoId = (int)($statusPadraoId ?? 0);
 $statusSelecionado = (int)($agendamento['status_id'] ?? $statusPadraoId);
+$itens = $agendamento['itens'] ?? [];
+if (empty($itens)) {
+    $itens = [[
+        'profissional_id' => $agendamento['profissional_id'] ?? '',
+        'procedimento_id' => $agendamento['procedimento_id'] ?? '',
+        'hora_inicio' => $agendamento['hora_inicio'] ?? '',
+        'duracao_minutos' => $agendamento['duracao_minutos'] ?? $agendamento['duracao'] ?? '',
+        'valor' => $agendamento['valor'] ?? '',
+        'observacoes' => '',
+    ]];
+}
 ?>
 <section class="space-y-4">
     <div class="rounded-3xl bg-slate-900 p-4 text-white">
@@ -38,28 +49,13 @@ $statusSelecionado = (int)($agendamento['status_id'] ?? $statusPadraoId);
                 </select>
             </div>
             <div>
-                <label class="mb-1 block text-sm font-medium text-slate-700">Profissional</label>
-                <select name="profissional_id" required class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-200">
-                    <option value="">Selecione</option>
-                    <?php foreach ($profissionais as $profissional): ?>
-                        <option value="<?= (int)$profissional['id'] ?>" <?= ((int)($agendamento['profissional_id'] ?? 0) === (int)$profissional['id']) ? 'selected' : '' ?>><?= htmlspecialchars($profissional['nome'], ENT_QUOTES, 'UTF-8') ?></option>
-                    <?php endforeach; ?>
-                </select>
+                <label class="mb-1 block text-sm font-medium text-slate-700">Data</label>
+                <input type="date" name="data" value="<?= htmlspecialchars($agendamento['data'] ?? $dataSelecionada, ENT_QUOTES, 'UTF-8') ?>" required class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-200">
             </div>
         </div>
 
         <div>
-            <label class="mb-1 block text-sm font-medium text-slate-700">Procedimento</label>
-            <select name="procedimento_id" id="procedimento_id" required class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-200">
-                <option value="">Selecione</option>
-                <?php foreach ($procedimentos as $procedimento): ?>
-                    <option value="<?= (int)$procedimento['id'] ?>" data-duracao="<?= (int)$procedimento['duracao_minutos'] ?>" data-valor="<?= htmlspecialchars((string)$procedimento['valor'], ENT_QUOTES, 'UTF-8') ?>" <?= ((int)($agendamento['procedimento_id'] ?? 0) === (int)$procedimento['id']) ? 'selected' : '' ?>><?= htmlspecialchars($procedimento['nome'], ENT_QUOTES, 'UTF-8') ?></option>
-                <?php endforeach; ?>
-            </select>
-        </div>
-
-        <div>
-            <label class="mb-1 block text-sm font-medium text-slate-700">Status</label>
+            <label class="mb-1 block text-sm font-medium text-slate-700">Status geral</label>
             <select name="status_id" class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-200">
                 <?php if (empty($statusOptions)): ?>
                     <option value="">Status nao configurado</option>
@@ -71,31 +67,70 @@ $statusSelecionado = (int)($agendamento['status_id'] ?? $statusPadraoId);
             </select>
         </div>
 
-        <div class="grid gap-4 sm:grid-cols-2">
-            <div>
-                <label class="mb-1 block text-sm font-medium text-slate-700">Data</label>
-                <input type="date" name="data" value="<?= htmlspecialchars($agendamento['data'] ?? $dataSelecionada, ENT_QUOTES, 'UTF-8') ?>" required class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-200">
-            </div>
-            <div>
-                <label class="mb-1 block text-sm font-medium text-slate-700">Hora inicial</label>
-                <input type="time" name="hora_inicio" value="<?= htmlspecialchars($agendamento['hora_inicio'] ?? '', ENT_QUOTES, 'UTF-8') ?>" required class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-200">
-            </div>
-        </div>
-
-        <div class="grid gap-4 sm:grid-cols-2">
-            <div>
-                <label class="mb-1 block text-sm font-medium text-slate-700">Duração (minutos)</label>
-                <input type="number" name="duracao" id="duracao" min="1" value="<?= (int)($agendamento['duracao_minutos'] ?? $agendamento['duracao'] ?? 0) ?>" required class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-200">
-            </div>
-            <div>
-                <label class="mb-1 block text-sm font-medium text-slate-700">Valor</label>
-                <input type="text" name="valor" id="valor" value="<?= htmlspecialchars($agendamento['valor'] ?? '', ENT_QUOTES, 'UTF-8') ?>" class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-200">
-            </div>
-        </div>
-
         <div>
-            <label class="mb-1 block text-sm font-medium text-slate-700">Observações</label>
-            <textarea name="observacoes" rows="4" class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-200"><?= htmlspecialchars($agendamento['observacoes'] ?? '', ENT_QUOTES, 'UTF-8') ?></textarea>
+            <label class="mb-1 block text-sm font-medium text-slate-700">Observacoes gerais</label>
+            <textarea name="observacoes" rows="3" class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-200"><?= htmlspecialchars($agendamento['observacoes'] ?? '', ENT_QUOTES, 'UTF-8') ?></textarea>
+        </div>
+
+        <div class="rounded-2xl border border-slate-200 bg-slate-50 p-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-base font-semibold text-slate-800">Servicos</h2>
+                <div class="text-sm font-semibold text-slate-700">Total: R$ <span id="total_servicos">0,00</span></div>
+            </div>
+
+            <div id="servicos_container" class="mt-3 space-y-3">
+                <?php foreach ($itens as $itemIndex => $item): ?>
+                    <div class="servico-item rounded-2xl border border-slate-200 bg-white p-3">
+                        <div class="mb-3 flex items-center justify-between gap-2">
+                            <p class="text-sm font-semibold text-slate-700">Servico <span class="servico-numero"><?= $itemIndex + 1 ?></span></p>
+                            <button type="button" class="remover-servico rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">Remover item</button>
+                        </div>
+
+                        <div class="grid gap-3 sm:grid-cols-2">
+                            <div>
+                                <label class="mb-1 block text-sm font-medium text-slate-700">Profissional</label>
+                                <select name="profissional_id[]" required class="profissional-select w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-200">
+                                    <option value="">Selecione</option>
+                                    <?php foreach ($profissionais as $profissional): ?>
+                                        <option value="<?= (int)$profissional['id'] ?>" <?= ((int)($item['profissional_id'] ?? 0) === (int)$profissional['id']) ? 'selected' : '' ?>><?= htmlspecialchars($profissional['nome'], ENT_QUOTES, 'UTF-8') ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="mb-1 block text-sm font-medium text-slate-700">Procedimento</label>
+                                <select name="procedimento_id[]" required class="procedimento-select w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-200">
+                                    <option value="">Selecione</option>
+                                    <?php foreach ($procedimentos as $procedimento): ?>
+                                        <option value="<?= (int)$procedimento['id'] ?>" data-duracao="<?= (int)$procedimento['duracao_minutos'] ?>" data-valor="<?= htmlspecialchars((string)$procedimento['valor'], ENT_QUOTES, 'UTF-8') ?>" <?= ((int)($item['procedimento_id'] ?? 0) === (int)$procedimento['id']) ? 'selected' : '' ?>><?= htmlspecialchars($procedimento['nome'], ENT_QUOTES, 'UTF-8') ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="mt-3 grid gap-3 sm:grid-cols-3">
+                            <div>
+                                <label class="mb-1 block text-sm font-medium text-slate-700">Hora inicial</label>
+                                <input type="time" name="hora_inicio[]" value="<?= htmlspecialchars($item['hora_inicio'] ?? '', ENT_QUOTES, 'UTF-8') ?>" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-200">
+                            </div>
+                            <div>
+                                <label class="mb-1 block text-sm font-medium text-slate-700">Duracao (min)</label>
+                                <input type="number" name="duracao_minutos[]" min="1" value="<?= (int)($item['duracao_minutos'] ?? 0) ?>" required class="duracao-input w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-200">
+                            </div>
+                            <div>
+                                <label class="mb-1 block text-sm font-medium text-slate-700">Valor</label>
+                                <input type="text" name="valor[]" value="<?= htmlspecialchars($item['valor'] ?? '', ENT_QUOTES, 'UTF-8') ?>" class="valor-input w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-200">
+                            </div>
+                        </div>
+
+                        <div class="mt-3">
+                            <label class="mb-1 block text-sm font-medium text-slate-700">Observacoes do item</label>
+                            <textarea name="observacoes_item[]" rows="2" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-200"><?= htmlspecialchars($item['observacoes'] ?? $item['item_observacoes'] ?? '', ENT_QUOTES, 'UTF-8') ?></textarea>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+
+            <button type="button" id="adicionar_servico" class="mt-3 rounded-lg border border-pink-300 bg-white px-3 py-2 text-sm font-semibold text-pink-700">+ Adicionar servico</button>
         </div>
 
         <div class="flex gap-2">
@@ -106,23 +141,27 @@ $statusSelecionado = (int)($agendamento['status_id'] ?? $statusPadraoId);
 </section>
 
 <script>
-const select = document.getElementById('procedimento_id');
-const profissionalSelect = document.querySelector('select[name="profissional_id"]');
-const duracaoInput = document.getElementById('duracao');
-const valorInput = document.getElementById('valor');
 const procedimentosPorProfissional = <?= json_encode($procedimentosPorProfissional, JSON_UNESCAPED_SLASHES) ?: '{}' ?>;
+const container = document.getElementById('servicos_container');
+const addButton = document.getElementById('adicionar_servico');
+const totalLabel = document.getElementById('total_servicos');
 
-function atualizarCamposProcedimento(option) {
-    const duracao = option ? option.getAttribute('data-duracao') || '' : '';
-    const valor = option ? option.getAttribute('data-valor') || '' : '';
-
-    if (duracaoInput) {
-        duracaoInput.value = duracao;
+function valorNumerico(valor) {
+    if (!valor) {
+        return 0;
     }
 
-    if (valorInput) {
-        valorInput.value = valor;
+    valor = String(valor).trim();
+    if (valor.includes(',')) {
+        valor = valor.replace(/\./g, '').replace(',', '.');
     }
+
+    const numero = Number(valor);
+    return Number.isFinite(numero) ? numero : 0;
+}
+
+function formatarMoeda(valor) {
+    return valor.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 function procedimentoPermitido(profissionalId, procedimentoId) {
@@ -134,15 +173,16 @@ function procedimentoPermitido(profissionalId, procedimentoId) {
     return permitidos.map(String).includes(String(procedimentoId));
 }
 
-function filtrarProcedimentosPorProfissional() {
-    if (!select) {
+function filtrarProcedimentos(item) {
+    const profissional = item.querySelector('.profissional-select');
+    const procedimento = item.querySelector('.procedimento-select');
+    if (!profissional || !procedimento) {
         return;
     }
 
-    const profissionalId = profissionalSelect ? profissionalSelect.value : '';
-    const procedimentoAtual = select.value;
-
-    Array.from(select.options).forEach(function (option) {
+    const profissionalId = profissional.value;
+    const procedimentoAtual = procedimento.value;
+    Array.from(procedimento.options).forEach(function (option) {
         if (!option.value) {
             option.hidden = false;
             option.disabled = false;
@@ -155,20 +195,100 @@ function filtrarProcedimentosPorProfissional() {
     });
 
     if (procedimentoAtual && !procedimentoPermitido(profissionalId, procedimentoAtual)) {
-        select.value = '';
-        atualizarCamposProcedimento(null);
+        procedimento.value = '';
+        preencherProcedimento(item, null);
     }
 }
 
-if (select) {
-    select.addEventListener('change', function () {
-        atualizarCamposProcedimento(this.options[this.selectedIndex] || null);
+function preencherProcedimento(item, option) {
+    const duracao = item.querySelector('.duracao-input');
+    const valor = item.querySelector('.valor-input');
+    if (option && option.value) {
+        if (duracao) {
+            duracao.value = option.getAttribute('data-duracao') || '';
+        }
+        if (valor) {
+            valor.value = option.getAttribute('data-valor') || '';
+        }
+    }
+    atualizarTotal();
+}
+
+function atualizarTotal() {
+    let total = 0;
+    container.querySelectorAll('.valor-input').forEach(function (input) {
+        total += valorNumerico(input.value);
+    });
+    totalLabel.textContent = formatarMoeda(total);
+}
+
+function atualizarNumeros() {
+    const itens = container.querySelectorAll('.servico-item');
+    itens.forEach(function (item, index) {
+        const numero = item.querySelector('.servico-numero');
+        if (numero) {
+            numero.textContent = String(index + 1);
+        }
+        const remover = item.querySelector('.remover-servico');
+        if (remover) {
+            remover.disabled = itens.length <= 1;
+            remover.classList.toggle('opacity-50', itens.length <= 1);
+        }
     });
 }
 
-if (profissionalSelect) {
-    profissionalSelect.addEventListener('change', filtrarProcedimentosPorProfissional);
+function ligarItem(item) {
+    const profissional = item.querySelector('.profissional-select');
+    const procedimento = item.querySelector('.procedimento-select');
+    const remover = item.querySelector('.remover-servico');
+
+    if (profissional) {
+        profissional.addEventListener('change', function () {
+            filtrarProcedimentos(item);
+        });
+    }
+    if (procedimento) {
+        procedimento.addEventListener('change', function () {
+            preencherProcedimento(item, this.options[this.selectedIndex] || null);
+        });
+    }
+    if (remover) {
+        remover.addEventListener('click', function () {
+            if (container.querySelectorAll('.servico-item').length <= 1) {
+                return;
+            }
+            item.remove();
+            atualizarNumeros();
+            atualizarTotal();
+        });
+    }
+
+    item.querySelectorAll('.valor-input').forEach(function (input) {
+        input.addEventListener('input', atualizarTotal);
+    });
+
+    filtrarProcedimentos(item);
 }
 
-filtrarProcedimentosPorProfissional();
+if (addButton && container) {
+    addButton.addEventListener('click', function () {
+        const primeiro = container.querySelector('.servico-item');
+        if (!primeiro) {
+            return;
+        }
+
+        const novo = primeiro.cloneNode(true);
+        novo.querySelectorAll('input, textarea, select').forEach(function (campo) {
+            campo.value = '';
+        });
+        container.appendChild(novo);
+        ligarItem(novo);
+        atualizarNumeros();
+        atualizarTotal();
+    });
+}
+
+container.querySelectorAll('.servico-item').forEach(ligarItem);
+atualizarNumeros();
+atualizarTotal();
 </script>
